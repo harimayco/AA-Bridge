@@ -12,6 +12,13 @@ val releaseKeys = rootProject.file("keystore.properties").takeIf { it.exists() }
 }
 
 /**
+ * CI hands the values over as secrets, and a secret copied with a trailing newline is still a
+ * "valid" string that fails much later with a confusing keytool error. Trim, then treat empty as
+ * absent so a half-configured key falls back to an unsigned build instead of a broken one.
+ */
+fun ciEnv(name: String): String? = System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
  * The same release key, handed to CI base64-encoded.
  *
  * It has to be *this* key: Android refuses to install a release APK over an existing one signed
@@ -19,7 +26,7 @@ val releaseKeys = rootProject.file("keystore.properties").takeIf { it.exists() }
  * every update for everyone. When the secret isn't configured the release build still runs -- it
  * just comes out unsigned, which still proves R8 and the shrinker are happy.
  */
-val ciKeystore: File? = System.getenv("AABRIDGE_KEYSTORE_BASE64")?.takeIf { it.isNotBlank() }?.let { encoded ->
+val ciKeystore: File? = ciEnv("AABRIDGE_KEYSTORE_BASE64")?.let { encoded ->
     File(rootProject.layout.buildDirectory.get().asFile, "ci-release.keystore").apply {
         if (!isFile || length() == 0L) {
             parentFile?.mkdirs()
@@ -85,9 +92,9 @@ android {
             keyPassword = releaseKeys.getProperty("keyPassword")
         } else if (ciKeystore != null) create("release") {
             storeFile = ciKeystore
-            storePassword = System.getenv("AABRIDGE_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("AABRIDGE_KEY_ALIAS")
-            keyPassword = System.getenv("AABRIDGE_KEY_PASSWORD")
+            storePassword = ciEnv("AABRIDGE_KEYSTORE_PASSWORD")
+            keyAlias = ciEnv("AABRIDGE_KEY_ALIAS")
+            keyPassword = ciEnv("AABRIDGE_KEY_PASSWORD")
         }
     }
 
