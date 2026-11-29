@@ -80,6 +80,46 @@ fun CaptureConfig.clampedTo(limits: StreamLimits?): CaptureConfig {
     else copy(width = w, height = h, wantFps = fps, bitRate = rate)
 }
 
+/** The stricter of two caps, field by field. Null means "no cap", so it never loosens one. */
+fun tightest(a: StreamLimits?, b: StreamLimits?): StreamLimits? = when {
+    a == null -> b
+    b == null -> a
+    else -> StreamLimits(
+        maxWidth = minOf(a.maxWidth, b.maxWidth),
+        maxHeight = minOf(a.maxHeight, b.maxHeight),
+        maxFps = minOf(a.maxFps, b.maxFps),
+        maxBitRate = minOf(a.maxBitRate, b.maxBitRate),
+    )
+}
+
+/**
+ * What to cap the stream at when the phone is getting hot.
+ *
+ * A long drive under a windscreen makes the phone throttle, and the encoder is one of the first
+ * things to lose frames -- which looks like the app getting worse over time rather than like
+ * thermal throttling. Backing the stream off before that happens keeps the picture moving.
+ *
+ * Deliberately built on plain Ints, not `PowerManager` constants: this is the part worth testing,
+ * and a unit test should not need an Android runtime to check an arithmetic decision.
+ */
+object ThermalPolicy {
+    const val NONE = 0
+    const val LIGHT = 1
+    const val MODERATE = 2
+    const val SEVERE = 3
+    const val CRITICAL = 4
+    const val EMERGENCY = 5
+    const val SHUTDOWN = 6
+
+    /** The cap this thermal status justifies, or null when the phone is cool enough for none. */
+    fun limitsFor(thermalStatus: Int): StreamLimits? = when {
+        thermalStatus >= CRITICAL -> StreamLimits(maxWidth = 960, maxHeight = 540, maxFps = 20, maxBitRate = 1_000_000)
+        thermalStatus >= SEVERE -> StreamLimits(maxWidth = 1280, maxHeight = 720, maxFps = 24, maxBitRate = 1_500_000)
+        thermalStatus >= MODERATE -> StreamLimits(maxWidth = 1280, maxHeight = 720, maxFps = 30, maxBitRate = 2_500_000)
+        else -> null
+    }
+}
+
 /**
  * What a mirror channel needs from an ADB stream -- just enough to be
  * implemented by a fake in a pure-JVM test, instead of requiring a real

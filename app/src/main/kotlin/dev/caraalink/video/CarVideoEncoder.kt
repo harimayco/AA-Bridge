@@ -19,6 +19,12 @@ class CarVideoEncoder(
     val height: Int,
     private val fps: Int,
     private val bitRate: Int,
+    /**
+     * Seconds between keyframes. Shorter recovers faster after a dropped frame, at the cost of
+     * spending more of the bitrate on intra frames -- 2 s is the compromise, down from CarbitLink's
+     * own 3 s, because a lossy wireless link can drop enough to make 3 s of artefacts noticeable.
+     */
+    private val keyFrameIntervalSeconds: Int = 2,
     private val onFrame: (data: ByteArray, isConfig: Boolean, isKey: Boolean) -> Unit,
     /** The session log file; some phones (vivo) cut off the app's logcat seconds after launch. */
     private val log: (String) -> Unit,
@@ -30,19 +36,29 @@ class CarVideoEncoder(
     @Volatile private var released = false
 
     fun start() {
+        val cbrSupported = runCatching {
+            codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                .encoderCapabilities.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+        }.getOrDefault(false)
+
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            // CarbitLink's values: a keyframe every 3 s, and repeats only on a screen static for 100 ms.
-            // Repeating every frame interval can slip copies between AA's frames and overflow the pull queue.
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, keyFrameIntervalSeconds)
+            // CarbitLink repeats a still screen only after 100 ms; forcing a repeat every frame
+            // interval slips copies between AA's frames and overflows the pull queue.
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
             setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
             // 1920-wide frames exceed Level 3.1. QDLink 1.9.8 switches to 4.0 there too.
             val level = if (maxOf(width, height) >= 1920) MediaCodecInfo.CodecProfileLevel.AVCLevel4 else MediaCodecInfo.CodecProfileLevel.AVCLevel31
             setInteger(MediaFormat.KEY_LEVEL, level)
             setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            // Constant bitrate: a variable one spends the same budget in bursts, which is exactly
+            // what a cheap head-unit decoder cannot absorb. Only when the encoder says it can.
+            if (cbrSupported) {
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            }
             // No KEY_PRIORITY / KEY_OPERATING_RATE / QTI low-latency: 1.2.0 added them and two users' encoders
             // then never output a frame, so the car hung on initializing. 1.1.1 ran without them.
         }
@@ -82,14 +98,22 @@ class CarVideoEncoder(
         } catch (e: Exception) {
             // Some encoders reject the baseline/level/low-latency hints; retry plain.
             log("encoder configure with hints failed, retrying plain: $e")
-            listOf(MediaFormat.KEY_PROFILE, MediaFormat.KEY_LEVEL, MediaFormat.KEY_LOW_LATENCY).forEach { format.removeKey(it) }
+            listOf(
+                MediaFormat.KEY_PROFILE,
+                MediaFormat.KEY_LEVEL,
+                MediaFormat.KEY_LOW_LATENCY,
+                MediaFormat.KEY_BITRATE_MODE,
+            ).forEach { format.removeKey(it) }
             codec.reset()
             codec.setCallback(callback, handler)
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
         inputSurface = codec.createInputSurface()
         codec.start()
-        log("encoder started: ${codec.name} ${width}x$height ${fps}fps ${bitRate}bps")
+        log(
+            "encoder started: ${codec.name} ${width}x$height ${fps}fps ${bitRate}bps " +
+                "gop=${keyFrameIntervalSeconds}s bitrateMode=${if (cbrSupported) "cbr" else "default"}",
+        )
     }
 
     fun requestKeyFrame() {

@@ -10,7 +10,6 @@ import android.os.Process
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /**
  * Minimal H.264 Annex-B decoder for the AA video channel's raw NAL bytes,
@@ -80,7 +79,10 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
         }
         dev.caraalink.diagnostics.PerfStats.recordAaFrame(nal.size)
         try {
-            val index = freeInputs.poll(10, TimeUnit.MILLISECONDS) ?: run {
+            // Taken without waiting: this runs on the single media thread, so a 10 ms poll per
+            // frame was 30% of a 30 fps budget spent asleep. No free buffer means the decoder is
+            // behind -- treat it as a dropped frame and resync on the next keyframe.
+            val index = freeInputs.poll() ?: run {
                 dev.caraalink.diagnostics.PerfStats.aaDecoderMisses++
                 waitingForKeyframe = true
                 return
