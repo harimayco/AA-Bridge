@@ -142,13 +142,15 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           FORCE_REPUBLISH: ${{ inputs.force_republish }}
         run: |
+          # Hand-written notes for this version if they exist, generated ones otherwise. Notes are
+          # worth writing by hand: they say what to do about the change, not just what changed.
+          NOTES="docs/release-notes-${{ steps.version.outputs.name }}.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AA-Bridge.apk --clobber
+          elif [ -f "$NOTES" ]; then
+            gh release create "$TAG" AA-Bridge.apk --title "AA Bridge $TAG" --notes-file "$NOTES" --latest
           else
-            gh release create "$TAG" AA-Bridge.apk \
-              --title "AA Bridge $TAG" \
-              --generate-notes \
-              --latest
+            gh release create "$TAG" AA-Bridge.apk --title "AA Bridge $TAG" --generate-notes --latest
           fi
 
       - name: Upload APK and mapping for inspection
