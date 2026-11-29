@@ -57,7 +57,7 @@ class HotspotDiscoveryTest {
         )
 
         assertNull(target)
-        assertTrue(logged.contains("hotspot is actually on"), "log should say the hotspot looks off: $logged")
+        assertTrue("log should say the hotspot looks off: $logged", logged.contains("hotspot is actually on"))
     }
 
     @Test
