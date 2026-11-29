@@ -59,6 +59,7 @@ import dev.caraalink.diagnostics.DiagnosticLogger
 import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.ui.theme.Dash
+import dev.caraalink.wireless.HotspotStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,12 +201,37 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
             Text(stringResource(body), style = MaterialTheme.typography.bodyLarge, color = Dash.Muted, textAlign = TextAlign.Center)
             if (state == HomeState.WAITING_HOTSPOT) {
                 Spacer(Modifier.height(10.dp))
+                val status = when (connection.hotspotStatus) {
+                    HotspotStatus.SEARCHING -> R.string.home_hotspot_searching
+                    HotspotStatus.GREETED -> R.string.home_hotspot_greeted
+                    HotspotStatus.NOT_FOUND -> R.string.home_hotspot_not_found
+                    HotspotStatus.IDLE -> null
+                }
+                status?.let {
+                    Text(
+                        stringResource(it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Amber else Dash.Muted,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 Text(
                     stringResource(R.string.home_hotspot_waiting_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Dash.Muted,
                     textAlign = TextAlign.Center,
                 )
+                // A head unit with a manual address field can be pointed straight at us.
+                connection.hotspotAddress?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.home_hotspot_address, it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Dash.Muted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
             if (state == HomeState.NEEDS_TAP) {
                 Spacer(Modifier.height(20.dp))

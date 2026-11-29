@@ -26,10 +26,21 @@ object CarHello {
     fun answerCommand(reply: ByteArray, length: Int): Int? =
         if (length < 16) null else ByteBuffer.wrap(reply, 0, 16).order(ByteOrder.LITTLE_ENDIAN).getInt(0)
 
-    /** True when the car answered with [ANSWER]. Retries only a failed connect, 10 times 1 s apart, so a silent car fails fast. */
-    fun send(host: String, local: InetAddress?, packageName: String, port: Int = PORT): Boolean {
+    /**
+     * True when the car answered with [ANSWER]. Retries only a failed connect, 10 times 1 s apart, so a
+     * silent car fails fast. [cancelled] lets a session that stopped mid-retry give up immediately
+     * instead of holding the caller's thread for the rest of the ten seconds.
+     */
+    fun send(
+        host: String,
+        local: InetAddress?,
+        packageName: String,
+        port: Int = PORT,
+        cancelled: () -> Boolean = { false },
+    ): Boolean {
         val packet = packet(packageName)
         repeat(10) {
+            if (cancelled()) return false
             val s = Socket()
             try {
                 if (local != null) s.bind(InetSocketAddress(local, 0))
