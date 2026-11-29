@@ -38,6 +38,7 @@ import dev.caraalink.wireless.HotspotDiscovery
 import dev.caraalink.wireless.HotspotStatus
 import dev.caraalink.wireless.NearbyDevice
 import dev.caraalink.wireless.RememberedCar
+import dev.caraalink.wireless.WaitingOn
 import dev.caraalink.wireless.WirelessLink
 import dev.caraalink.wireless.findCar
 import java.net.InetAddress
@@ -160,6 +161,7 @@ class UsbLinkForegroundService : Service() {
                 beginWireless(target)
             }
             ACTION_START_HOTSPOT -> beginHotspot()
+            ACTION_START_SHARED_NETWORK -> beginSharedNetwork()
             ACTION_STOP -> {
                 Log.i(TAG, "onStartCommand: ACTION_STOP")
                 stopping = true
@@ -379,14 +381,24 @@ class UsbLinkForegroundService : Service() {
      * shared network the ports are reachable by anyone nearby, so it must not
      * auto-start the way the Wi-Fi Direct path does.
      */
-    private fun beginHotspot() {
+    private fun beginHotspot() = beginWaiting(WaitingOn.HOTSPOT)
+
+    /**
+     * Same waiting session as [beginHotspot], for the case where the phone and the car are already
+     * on one Wi-Fi network (a router, or the car's own hotspot the phone joined). Nothing about the
+     * transport changes -- the ports are open on every interface either way -- only the
+     * instructions the driver sees.
+     */
+    private fun beginSharedNetwork() = beginWaiting(WaitingOn.SHARED_NETWORK)
+
+    private fun beginWaiting(on: WaitingOn) {
         startForegroundWithMic(wireless = true)
         if (ConnectionStateHolder.snapshot.link == CarLink.CABLE) {
-            wirelessLog.log("start hotspot ignored: cable session active")
+            wirelessLog.log("start ${on.name}: ignored, cable session active")
             if (session == null) stopSelfCleanly()
             return
         }
-        wirelessLog.log("start hotspot: waiting for the car to reach ${SocketTransport.PORTS}")
+        wirelessLog.log("start ${on.name}: waiting for the car to reach ${SocketTransport.PORTS}")
         stopping = false
         acquireWakeLock()
         closeWireless(disconnect = false)
@@ -395,13 +407,13 @@ class UsbLinkForegroundService : Service() {
         discoveryAttempt++
         ConnectionStateHolder.update {
             it.copy(link = CarLink.HOTSPOT, wireless = WirelessPhase.WAITING_HOTSPOT, suggestion = null,
-                phase = ConnectionPhase.DISCONNECTED, target = null,
+                phase = ConnectionPhase.DISCONNECTED, target = null, waitingOn = on,
                 hotspotAddress = HotspotDiscovery.hotspotAddress(), hotspotStatus = HotspotStatus.SEARCHING)
         }
         startWirelessSession(fresh = true, hotspot = true)
         armWirelessTimeout(HOTSPOT_TIMEOUT_MS) { endWireless(WirelessPhase.NOT_FOUND) }
-        // The car joined our hotspot but is not dialling, so go and find it: it is a DHCP client of
-        // ours and Android will not say who it is. Runs on its own thread -- mDNS waits are long.
+        // The car is on our network but not dialling, so go and find it: it is a DHCP client and
+        // Android will not say who it is. Runs on its own thread -- mDNS waits are long.
         armHotspotDiscovery()
     }
 
@@ -417,8 +429,8 @@ class UsbLinkForegroundService : Service() {
             val target = HotspotDiscovery.findAndGreet(
                 log = { line -> wirelessLog.log(line) },
                 mdnsLookup = { timeout -> HotspotDiscovery.mdnsLookup(this, timeout) { line -> wirelessLog.log(line) } },
-                // Only the hotspot, or at worst a network we joined: never the home Wi-Fi the phone
-                // happens to sit on. A logged drive swept 192.168.1.0/24 for 4.5s for nothing.
+                // Hotspot first, then the network we joined: a car can be on either, and dropping
+                // the station is what made a shared Wi-Fi look unsupported.
                 networks = HotspotDiscovery.sweepableNetworks(
                     HotspotDiscovery.localNetworks(),
                     HotspotDiscovery.activeWifiInterface(this),
@@ -708,7 +720,8 @@ class UsbLinkForegroundService : Service() {
         ConnectionStateHolder.update {
             val active = it.wireless == WirelessPhase.SEARCHING || it.wireless == WirelessPhase.CONNECTING ||
                 it.wireless == WirelessPhase.RECONNECTING || it.wireless == WirelessPhase.WAITING_HOTSPOT
-            it.copy(link = CarLink.NONE, wireless = if (active) WirelessPhase.IDLE else it.wireless)
+            it.copy(link = CarLink.NONE, wireless = if (active) WirelessPhase.IDLE else it.wireless,
+                waitingOn = WaitingOn.NONE)
         }
         sniffer?.stop()
         adbProbe?.stop()
@@ -761,7 +774,7 @@ class UsbLinkForegroundService : Service() {
         val statusText = when {
             snapshot.link == CarLink.HOTSPOT && snapshot.phase == ConnectionPhase.STREAMING ->
                 getString(R.string.fgs_connected_wireless, carName)
-            snapshot.link == CarLink.HOTSPOT -> getString(R.string.fgs_waiting_hotspot)
+            snapshot.link == CarLink.HOTSPOT -> getString(R.string.fgs_waiting_car)
             snapshot.link == CarLink.WIRELESS && snapshot.wireless == WirelessPhase.RECONNECTING ->
                 getString(R.string.fgs_reconnecting_wireless, carName)
             snapshot.link == CarLink.WIRELESS && snapshot.phase == ConnectionPhase.STREAMING ->
@@ -822,5 +835,6 @@ class UsbLinkForegroundService : Service() {
         const val EXTRA_CAR_ADDRESS = "car_address"
         const val EXTRA_CAR_NAME = "car_name"
         const val ACTION_START_HOTSPOT = "dev.caraalink.service.action.START_HOTSPOT"
+        const val ACTION_START_SHARED_NETWORK = "dev.caraalink.service.action.START_SHARED_NETWORK"
     }
 }

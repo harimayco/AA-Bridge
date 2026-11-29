@@ -60,6 +60,7 @@ import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.ui.theme.Dash
 import dev.caraalink.wireless.HotspotStatus
+import dev.caraalink.wireless.WaitingOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -120,6 +121,15 @@ fun startWireless(context: Context, address: String? = null, name: String? = nul
 /** Opens the session's listening ports and waits for the car to dial in over this phone's own hotspot. */
 fun startHotspot(context: Context) {
     val intent = Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_HOTSPOT)
+    context.startForegroundService(intent)
+}
+
+/**
+ * The phone and the car are on the same Wi-Fi already (a router, or the car's own hotspot the phone
+ * joined). Same listening session as the hotspot, minus the hotspot instructions.
+ */
+fun startSharedNetwork(context: Context) {
+    val intent = Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_SHARED_NETWORK)
     context.startForegroundService(intent)
 }
 
@@ -192,7 +202,11 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                 HomeState.CONNECTED -> R.string.home_connected_body
                 HomeState.SEARCHING -> R.string.home_searching_body
                 HomeState.CONNECTING -> R.string.home_connecting_body
-                HomeState.WAITING_HOTSPOT -> R.string.home_hotspot_waiting_body
+                HomeState.WAITING_HOTSPOT -> if (connection.waitingOn == WaitingOn.SHARED_NETWORK) {
+                    R.string.home_shared_waiting_body
+                } else {
+                    R.string.home_hotspot_waiting_body
+                }
                 HomeState.NOT_FOUND -> R.string.home_not_found_body
                 HomeState.WIFI_OFF -> R.string.home_wifi_off_body
             }
@@ -279,6 +293,7 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
             Spacer(Modifier.height(4.dp))
             DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
+            DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }
         }
         HomeState.SEARCHING, HomeState.CONNECTING -> DashLink(stringResource(R.string.home_use_another_car), onOpenNearby)
         HomeState.WAITING_HOTSPOT -> DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
@@ -290,8 +305,9 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             GlowButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
             Spacer(Modifier.height(4.dp))
             DashLink(stringResource(R.string.home_choose_car), onOpenNearby)
-            // Also the retry path after a hotspot attempt timed out: there is no car to search for then.
+            // Also the way back after either waiting mode gave up: there is no car to search for then.
             DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
+            DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }
         }
         HomeState.WIFI_OFF -> {
             AmberButton(stringResource(R.string.home_wifi_settings), { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) })
