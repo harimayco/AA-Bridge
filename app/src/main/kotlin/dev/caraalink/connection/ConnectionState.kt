@@ -17,10 +17,10 @@ enum class ConnectionPhase {
     ERROR,
 }
 
-enum class CarLink { NONE, CABLE, WIRELESS }
+enum class CarLink { NONE, CABLE, WIRELESS, HOTSPOT }
 
 /** Wireless progress for Home; IDLE once connected or when nothing is happening. */
-enum class WirelessPhase { IDLE, SEARCHING, CONNECTING, NOT_FOUND, FAILED, RECONNECTING, WIFI_OFF }
+enum class WirelessPhase { IDLE, SEARCHING, CONNECTING, NOT_FOUND, FAILED, RECONNECTING, WIFI_OFF, WAITING_HOTSPOT }
 
 data class ConnectionSnapshot(
     val phase: ConnectionPhase = ConnectionPhase.DISCONNECTED,

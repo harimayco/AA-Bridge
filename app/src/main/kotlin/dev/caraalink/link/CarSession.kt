@@ -27,6 +27,8 @@ class CarSession(
     private val keepAndroidAuto: Boolean = false,
     /** Once a month, a fresh connection shows the support page before Android Auto. */
     private val showSupportPage: Boolean = false,
+    /** Accept the car over the phone's hotspot / a joined Wi-Fi network too, not just Wi-Fi Direct. */
+    private val allowLanPeers: Boolean = false,
     private val onEnded: (String) -> Unit,
 ) : MirrorHost {
 
@@ -82,7 +84,7 @@ class CarSession(
     /** The same channels over the car's Wi-Fi Direct TCP connections; the car shows up on its first CLIENT_INFO. */
     fun startWireless() {
         features.start()
-        transport = SocketTransport(logger, channels(), ::onTransportClosed).also { it.start() }
+        transport = SocketTransport(logger, channels(), ::onTransportClosed, allowLanPeers).also { it.start() }
     }
 
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
