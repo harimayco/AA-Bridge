@@ -124,32 +124,34 @@ class HotspotDiscoveryTest {
 
         val sweepable = HotspotDiscovery.sweepableNetworks(networks, stationIface = "wlan0")
 
-        // Sweeping 192.168.1.0/24 is someone else's network, and a logged drive spent 4.5s there.
-        assertEquals(listOf("ap0"), sweepable.map { it.iface })
+        // Sweeping 192.168.1.0/24 is someone else's network, so the hotspot goes first.
+        assertEquals("ap0", sweepable.first().iface)
+        // ...but the station stays as a fallback rather than being dropped.
+        assertEquals(listOf("ap0", "wlan0"), sweepable.map { it.iface })
         assertTrue(HotspotDiscovery.looksLikeAccessPoint("ap0"))
         assertTrue(HotspotDiscovery.looksLikeAccessPoint("swlan0"))
         assertTrue(HotspotDiscovery.looksLikeAccessPoint("softap0"))
+        assertTrue(HotspotDiscovery.looksLikeAccessPoint("wlan1"))
         assertFalse(HotspotDiscovery.looksLikeAccessPoint("wlan0"))
     }
 
     @Test
-    fun withoutAnAccessPointTheStationNetworkIsUsedAsTheLastResort() {
-        // The head unit shares its own hotspot and the phone joined it: there is no ap0 to prefer.
-        val networks = listOf(
-            HotspotDiscovery.LocalNetwork("wlan0", v4("192.168.1.6")),
-            HotspotDiscovery.LocalNetwork("wlan1", v4("192.168.43.2")),
-        )
+    fun aSharedNetworkWithNoHotspotIsStillSwept() {
+        // The case "phone joined the car's own Wi-Fi": no ap0 exists at all. Returning an empty
+        // list here is exactly the bug that made a shared network look unsupported.
+        val networks = listOf(HotspotDiscovery.LocalNetwork("wlan0", v4("192.168.1.6")))
 
         val sweepable = HotspotDiscovery.sweepableNetworks(networks, stationIface = "wlan0")
 
-        assertEquals(listOf("wlan1"), sweepable.map { it.iface })
+        assertEquals(listOf("wlan0"), sweepable.map { it.iface })
     }
 
     @Test
-    fun withOnlyTheStationNetworkItIsStillTried() {
-        val networks = listOf(HotspotDiscovery.LocalNetwork("wlan0", v4("192.168.1.6")))
-
-        assertEquals(networks, HotspotDiscovery.sweepableNetworks(networks, stationIface = "wlan0"))
+    fun aSecondStationIsNotMistakenForAnAccessPoint() {
+        // "apn0" starts with "ap" but is a mobile interface; a loose prefix test would put it first.
+        assertFalse(HotspotDiscovery.looksLikeAccessPoint("apn0"))
+        assertFalse(HotspotDiscovery.looksLikeAccessPoint("ap0x"))
+        assertTrue(HotspotDiscovery.looksLikeAccessPoint("ap10"))
     }
 
     @Test

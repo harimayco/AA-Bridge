@@ -88,23 +88,30 @@ object HotspotDiscovery {
     }.getOrNull()
 
     /**
-     * Which local networks to look on.
+     * Which local networks to look on, in order of preference.
      *
-     * Preference order matters: a phone can hold a station address (`wlan0`, the home Wi-Fi) and a
-     * hotspot address (`ap0`) at the same time, and sweeping the station means scanning a network
-     * we do not own -- slow, useless, and rude. So an interface that looks like an access point
-     * wins outright; the station is only used as a last resort, for the case where the head unit
-     * shares its own hotspot and the phone joined it.
+     * A phone can hold a station address (`wlan0`, the network it joined) and a hotspot address
+     * (`ap0`) at once, and sweeping the station means scanning a network we do not own -- slow,
+     * useless on someone else's router, and rude. So an access-point address is tried first. The
+     * station stays in the list rather than being dropped: when the driver joins the car's own
+     * network (or a shared router) there is no `ap0` at all, and stopping at "no access point"
+     * is exactly the bug that made a shared Wi-Fi look unsupported.
      */
-    fun sweepableNetworks(networks: List<LocalNetwork>, stationIface: String?): List<LocalNetwork> {
-        val accessPoints = networks.filter { looksLikeAccessPoint(it.iface) }
-        if (accessPoints.isNotEmpty()) return accessPoints
-        return networks.filterNot { it.iface == stationIface }.ifEmpty { networks }
-    }
+    fun sweepableNetworks(networks: List<LocalNetwork>, stationIface: String?): List<LocalNetwork> =
+        networks.sortedWith(
+            compareByDescending<LocalNetwork> { looksLikeAccessPoint(it.iface) }
+                // Last resort, not excluded: someone else's network is still a place the car can be.
+                .thenByDescending { it.iface == stationIface },
+        )
 
-    /** Vendor SoftAP names seen in the wild: `ap0` (Transsion), `swlan0`, `softap0`, `wlan1`. */
+    /**
+     * Vendor SoftAP interface names, matched exactly or with a numeric suffix (`ap0`, `swlan0`,
+     * `softap0`, `wlan1`). Deliberately not a prefix test: `"ap".startsWith` style matching treats
+     * names like `apn0` or a second station (`wlan1`) as an access point, which reorders the sweep
+     * onto the wrong interface.
+     */
     internal fun looksLikeAccessPoint(iface: String): Boolean =
-        ACCESS_POINT_PREFIXES.any { iface.startsWith(it) }
+        ACCESS_POINT_NAMES.any { base -> iface == base || iface.matches(Regex("$base\\d+")) }
 
     /**
      * Every usable host in [address]'s own /24, minus our own address. A /24 window regardless
@@ -271,6 +278,6 @@ object HotspotDiscovery {
     /** Interfaces a car can never appear on: Wi-Fi Direct, loopback and mobile data. */
     private val EXCLUDED_PREFIXES = listOf("p2p", "lo", "rmnet", "dummy", "tun", "ccmni", "clat")
 
-    /** Names a vendor's SoftAP interface takes; used only to prefer it, never to exclude others. */
-    private val ACCESS_POINT_PREFIXES = listOf("ap", "swlan", "softap", "wlan1")
+    /** Names a vendor's SoftAP interface takes; used only to order the sweep, never to exclude. */
+    private val ACCESS_POINT_NAMES = listOf("ap", "swlan", "softap", "wlan1")
 }

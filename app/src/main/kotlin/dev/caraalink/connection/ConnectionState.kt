@@ -3,6 +3,7 @@ package dev.caraalink.connection
 import dev.caraalink.wireless.HotspotStatus
 import dev.caraalink.wireless.NearbyDevice
 import dev.caraalink.wireless.RememberedCar
+import dev.caraalink.wireless.WaitingOn
 
 /**
  * Lifecycle state of the USB link to the head unit. Shared between the
@@ -47,6 +48,8 @@ data class ConnectionSnapshot(
     val hotspotStatus: HotspotStatus = HotspotStatus.IDLE,
     /** The address that answered on our hotspot, once one has. */
     val hotspotPeer: String? = null,
+    /** Hotspot vs shared network, so the waiting screen words its instructions correctly. */
+    val waitingOn: WaitingOn = WaitingOn.NONE,
 )
 
 /**
