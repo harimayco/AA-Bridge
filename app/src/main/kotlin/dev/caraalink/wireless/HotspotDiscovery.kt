@@ -1,6 +1,7 @@
 package dev.caraalink.wireless
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import dev.caraalink.link.SocketTransport
@@ -75,6 +76,35 @@ object HotspotDiscovery {
 
     /** The address a hotspot client has to aim at; what the waiting screen shows the driver. */
     fun hotspotAddress(networks: List<LocalNetwork> = localNetworks()): String? = networks.firstOrNull()?.host
+
+    /**
+     * The interface carrying the phone's normal Wi-Fi connection, if any -- i.e. someone else's
+     * network. A car only ever joins the hotspot we host, so this one is never worth sweeping.
+     */
+    fun activeWifiInterface(context: Context): String? = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching null
+        val network = cm.activeNetwork ?: return@runCatching null
+        cm.getLinkProperties(network)?.interfaceName
+    }.getOrNull()
+
+    /**
+     * Which local networks to look on.
+     *
+     * Preference order matters: a phone can hold a station address (`wlan0`, the home Wi-Fi) and a
+     * hotspot address (`ap0`) at the same time, and sweeping the station means scanning a network
+     * we do not own -- slow, useless, and rude. So an interface that looks like an access point
+     * wins outright; the station is only used as a last resort, for the case where the head unit
+     * shares its own hotspot and the phone joined it.
+     */
+    fun sweepableNetworks(networks: List<LocalNetwork>, stationIface: String?): List<LocalNetwork> {
+        val accessPoints = networks.filter { looksLikeAccessPoint(it.iface) }
+        if (accessPoints.isNotEmpty()) return accessPoints
+        return networks.filterNot { it.iface == stationIface }.ifEmpty { networks }
+    }
+
+    /** Vendor SoftAP names seen in the wild: `ap0` (Transsion), `swlan0`, `softap0`, `wlan1`. */
+    internal fun looksLikeAccessPoint(iface: String): Boolean =
+        ACCESS_POINT_PREFIXES.any { iface.startsWith(it) }
 
     /**
      * Every usable host in [address]'s own /24, minus our own address. A /24 window regardless
@@ -238,4 +268,7 @@ object HotspotDiscovery {
 
     /** Interfaces a car can never appear on: Wi-Fi Direct, loopback and mobile data. */
     private val EXCLUDED_PREFIXES = listOf("p2p", "lo", "rmnet", "dummy", "tun", "ccmni", "clat")
+
+    /** Names a vendor's SoftAP interface takes; used only to prefer it, never to exclude others. */
+    private val ACCESS_POINT_PREFIXES = listOf("ap", "swlan", "softap", "wlan1")
 }

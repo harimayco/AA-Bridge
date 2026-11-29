@@ -417,6 +417,12 @@ class UsbLinkForegroundService : Service() {
             val target = HotspotDiscovery.findAndGreet(
                 log = { line -> wirelessLog.log(line) },
                 mdnsLookup = { timeout -> HotspotDiscovery.mdnsLookup(this, timeout) { line -> wirelessLog.log(line) } },
+                // Only the hotspot, or at worst a network we joined: never the home Wi-Fi the phone
+                // happens to sit on. A logged drive swept 192.168.1.0/24 for 4.5s for nothing.
+                networks = HotspotDiscovery.sweepableNetworks(
+                    HotspotDiscovery.localNetworks(),
+                    HotspotDiscovery.activeWifiInterface(this),
+                ),
                 cancelled = { stopping || wirelessStreamed || discoveryAttempt != generation },
             )
             val elapsed = System.currentTimeMillis() - started
