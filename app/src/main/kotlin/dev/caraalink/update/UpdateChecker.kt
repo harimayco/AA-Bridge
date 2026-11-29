@@ -74,6 +74,10 @@ object UpdateChecker {
         // from a branch) used to be offered an *older* download, which fails to install with
         // INSTALL_FAILED_VERSION_DOWNGRADE and reads as a broken app.
         if (!isNewer(tag, BuildConfig.VERSION_NAME)) return null
+        // GitHub's "latest release" can be a pre-release when it is the newest one. A beta must not
+        // be offered to someone running the stable build of the same number, and must never be
+        // the thing the app nudges people towards.
+        if (isPrerelease(tag) && !isPrerelease(BuildConfig.VERSION_NAME)) return null
         return UpdateInfo("Update available: v$tag", json.getString("html_url"), apkAssetUrl(json))
     }
 
@@ -89,8 +93,15 @@ object UpdateChecker {
             val diff = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
             if (diff != 0) return diff > 0
         }
-        return false
+        // Same numbers: the final release is newer than its own pre-release, so a beta tester is
+        // told about 1.4.0 when they are on 1.4.0-beta1. Two betas of the same number are not
+        // ordered against each other -- versionCode is what makes beta2 installable over beta1,
+        // and testers follow the repository anyway.
+        return isPrerelease(installed) && !isPrerelease(latest)
     }
+
+    /** True for `1.4.0-beta1`: anything with a suffix after the numeric parts. */
+    internal fun isPrerelease(version: String): Boolean = version.any { !it.isDigit() && it != '.' }
 
     /** First `.apk` asset's direct download URL, or null if the release has none attached. */
     private fun apkAssetUrl(release: JSONObject): String? {

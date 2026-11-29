@@ -42,4 +42,20 @@ class UpdateCheckerTest {
         assertFalse(UpdateChecker.isNewer(latest = "1.4.0", installed = "1.4"))
         assertFalse(UpdateChecker.isNewer(latest = "1.4.0-beta1", installed = "1.4.0"))
     }
+
+    @Test
+    fun theFinalReleaseIsNewerThanItsOwnBeta() {
+        // Same numbers, but 1.4.0 supersedes 1.4.0-beta1, so a tester on the beta is told.
+        assertTrue(UpdateChecker.isNewer(latest = "1.4.0", installed = "1.4.0-beta1"))
+        // And one beta is newer than the previous beta.
+        assertFalse(UpdateChecker.isNewer(latest = "1.4.0-beta1", installed = "1.4.0-beta1"))
+    }
+
+    @Test
+    fun aPrereleaseIsRecognised() {
+        assertTrue(UpdateChecker.isPrerelease("1.4.0-beta1"))
+        assertTrue(UpdateChecker.isPrerelease("1.4.0-rc2"))
+        assertFalse(UpdateChecker.isPrerelease("1.4.0"))
+        assertFalse(UpdateChecker.isPrerelease("1.4"))
+    }
 }
