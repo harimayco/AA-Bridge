@@ -1,5 +1,6 @@
 package dev.caraalink.connection
 
+import dev.caraalink.wireless.HotspotStatus
 import dev.caraalink.wireless.NearbyDevice
 import dev.caraalink.wireless.RememberedCar
 
@@ -37,6 +38,15 @@ data class ConnectionSnapshot(
     val suggestion: NearbyDevice? = null,
     /** The car the wireless search is for; kept after NOT_FOUND or FAILED so Try again retries it. */
     val target: RememberedCar? = null,
+    /**
+     * Our own address on the hotspot, e.g. `192.168.43.1`. Shown while waiting, because a head
+     * unit that has to be pointed at an address by hand needs to know which one.
+     */
+    val hotspotAddress: String? = null,
+    /** How far the hotspot search got; the waiting screen words the failure differently per value. */
+    val hotspotStatus: HotspotStatus = HotspotStatus.IDLE,
+    /** The address that answered on our hotspot, once one has. */
+    val hotspotPeer: String? = null,
 )
 
 /**

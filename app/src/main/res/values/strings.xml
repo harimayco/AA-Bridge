@@ -96,6 +96,10 @@
     <string name="home_hotspot_waiting_title">Waiting for your car</string>
     <string name="home_hotspot_waiting_body">On the car screen, open the phone-link page and join this phone\'s hotspot. Leave it open.</string>
     <string name="home_hotspot_waiting_hint">Android Auto appears on the car by itself once it connects.</string>
+    <string name="home_hotspot_address">This phone\'s address on the hotspot: %1$s</string>
+    <string name="home_hotspot_searching">Looking for the car on this network…</string>
+    <string name="home_hotspot_greeted">Found the car. Asking it to connect…</string>
+    <string name="home_hotspot_not_found">The car is on this hotspot but did not answer. Make sure its phone-link page is open, then try again.</string>
     <string name="ring_ready">Ready</string>
     <string name="ring_searching">Searching</string>
     <string name="ring_connecting">Connecting</string>
