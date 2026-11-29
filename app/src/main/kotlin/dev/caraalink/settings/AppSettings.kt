@@ -106,16 +106,22 @@ object AppSettings {
     fun manualVideoDpi(context: Context): Int =
         prefs(context).getString("video_dpi_manual", "160")?.toIntOrNull() ?: 160
 
+    /** Inert: the AA audio channel negotiates 48 kHz stereo AAC itself; kept for old bug reports. */
     fun audioSampleRateHz(context: Context): Int =
         prefs(context).getString("audio_sample_rate", "48000")?.toIntOrNull() ?: 48000
 
+    /** Inert: stereo is always requested for AA media audio. */
     fun audioStereo(context: Context): Boolean =
         prefs(context).getBoolean("audio_stereo", true)
 
     fun autoReconnectUsb(context: Context): Boolean =
         prefs(context).getBoolean("auto_reconnect_usb", true)
 
-    /** Debug-only. USB role is CONFIRMED (phone = accessory) — see claude/roadmap.md. */
+    /**
+     * Debug-only and confirmed inert: the phone is the USB accessory and there is no other working
+     * role. The settings row is disabled rather than removed so an old build's stored value is
+     * still readable in a bug report.
+     */
     fun usbRoleOverride(context: Context): UsbRoleOverride =
         when (prefs(context).getString("usb_role_override", "auto")) {
             "accessory" -> UsbRoleOverride.FORCE_ACCESSORY
@@ -155,6 +161,14 @@ object AppSettings {
      */
     fun videoDownscale720p(context: Context): Boolean =
         prefs(context).getBoolean("video_downscale_720p", true)
+
+    /**
+     * Send the car a smaller, cheaper stream no matter what it asks for: at most 1280x720,
+     * 30 fps and 2.5 Mbps. For head units whose decoder cannot keep up with CarbitLink's own
+     * 1920x720 @ 4 Mbps request; the picture is softer, but it stops stuttering.
+     */
+    fun lightStream(context: Context): Boolean =
+        prefs(context).getBoolean("video_light_stream", false)
 
     /** Moves every install once onto 720p at 30 fps, which tested much faster than 1080p at 60. */
     fun applyFastVideoDefaults(context: Context) {

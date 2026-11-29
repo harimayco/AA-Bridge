@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -9,6 +10,34 @@ plugins {
 val releaseKeys = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
     Properties().apply { file.inputStream().use { load(it) } }
 }
+
+/**
+ * The same release key, handed to CI base64-encoded.
+ *
+ * It has to be *this* key: Android refuses to install a release APK over an existing one signed
+ * by a different certificate (INSTALL_FAILED_UPDATE_INCOMPATIBLE), so a CI-only key would break
+ * every update for everyone. When the secret isn't configured the release build still runs -- it
+ * just comes out unsigned, which still proves R8 and the shrinker are happy.
+ */
+val ciKeystore: File? = System.getenv("AABRIDGE_KEYSTORE_BASE64")?.takeIf { it.isNotBlank() }?.let { encoded ->
+    File(rootProject.layout.buildDirectory.get().asFile, "ci-release.keystore").apply {
+        if (!isFile || length() == 0L) {
+            parentFile?.mkdirs()
+            writeBytes(Base64.getMimeDecoder().decode(encoded))
+        }
+    }
+}
+
+/** `-PversionCode=…` / `-PversionName=…` let CI stamp a release without editing this file. */
+val versionCodeOverride = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+val versionNameOverride = providers.gradleProperty("versionName").orNull
+
+/**
+ * Stamped into BuildConfig and into the release tag, so both come from one place.
+ * Bump the fallback here when cutting a release by hand.
+ */
+val appVersionCode: Int = versionCodeOverride ?: 7
+val appVersionName: String = versionNameOverride ?: "1.3.0"
 
 /** Short commit this build was made from, written to the diagnostic log. */
 fun gitSha(): String = runCatching {
@@ -23,8 +52,8 @@ android {
         applicationId = "io.github.alimorgaan.aabridge"
         minSdk = 29
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.3.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
     }
 
@@ -54,13 +83,26 @@ android {
             storePassword = releaseKeys.getProperty("storePassword")
             keyAlias = releaseKeys.getProperty("keyAlias")
             keyPassword = releaseKeys.getProperty("keyPassword")
+        } else if (ciKeystore != null) create("release") {
+            storeFile = ciKeystore
+            storePassword = System.getenv("AABRIDGE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("AABRIDGE_KEY_ALIAS")
+            keyPassword = System.getenv("AABRIDGE_KEY_PASSWORD")
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // The shipped APK is downloaded by strangers over GitHub Releases, so symbol names and
+            // dead code go: ~40% smaller, and the resources a user can't reach are stripped too.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+        }
+        debug {
+            // Faster incremental builds during development; R8 for release only.
+            isMinifyEnabled = false
         }
     }
 
@@ -72,6 +114,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+/**
+ * Prints `versionName versionCode` on one line for CI, so the release tag, the APK and
+ * BuildConfig.VERSION_NAME can never disagree.
+ */
+tasks.register("printVersion") {
+    doLast { println("$appVersionName $appVersionCode") }
 }
 
 dependencies {

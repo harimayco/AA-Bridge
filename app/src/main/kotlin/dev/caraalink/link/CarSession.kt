@@ -27,6 +27,8 @@ class CarSession(
     private val keepAndroidAuto: Boolean = false,
     /** Once a month, a fresh connection shows the support page before Android Auto. */
     private val showSupportPage: Boolean = false,
+    /** Accept the car over the phone's hotspot / a joined Wi-Fi network too, not just Wi-Fi Direct. */
+    private val allowLanPeers: Boolean = false,
     private val onEnded: (String) -> Unit,
 ) : MirrorHost {
 
@@ -42,7 +44,7 @@ class CarSession(
     /** The driver left Android Auto on purpose; stay on Closed until they tap to reopen. */
     private fun closeAa() {
         aaWatchdog.removeCallbacksAndMessages(null)
-        dev.caraalink.aa.AaSessionProbe.active?.stop()
+        stopOwnedProbe()
         display.showStatus(CarScreen.CLOSED)
     }
 
@@ -82,12 +84,12 @@ class CarSession(
     /** The same channels over the car's Wi-Fi Direct TCP connections; the car shows up on its first CLIENT_INFO. */
     fun startWireless() {
         features.start()
-        transport = SocketTransport(logger, channels(), ::onTransportClosed).also { it.start() }
+        transport = SocketTransport(logger, channels(), ::onTransportClosed, allowLanPeers).also { it.start() }
     }
 
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
         val pxc = PxcChannel(logger, { info -> onClientInfo(info) }, features::replyBody).also { this.pxc = it }
-        val ctrl = MirrorControlChannel(logger, this, context)
+        val ctrl = MirrorControlChannel(logger, this, context, clamp = { cfg -> cfg.clampedTo(streamLimits()) })
         val data = MirrorDataChannel(logger, this)
         return { service ->
             when (service) {
@@ -98,6 +100,13 @@ class CarSession(
             }
         }
     }
+
+    /**
+     * Settings > Video > Lighter stream. Read per request, not once, so toggling it mid-drive
+     * rebuilds the encoder on the car's next `CONFIG_CAPTURE` instead of needing a reconnect.
+     */
+    fun streamLimits(): StreamLimits? =
+        if (dev.caraalink.settings.AppSettings.lightStream(context)) StreamLimits() else null
 
     private fun onTransportClosed(reason: String) {
         Log.i(TAG, "transport closed: $reason")
@@ -118,7 +127,8 @@ class CarSession(
         AndroidAutoServer.cancelNeedsTap(context)
         dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged = null
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
-        if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop()
+        // Only a probe this session owns: Car Preview's own session is somebody else's.
+        if (!keepAndroidAuto) stopOwnedProbe()
         aaDecoder?.stop()
         aaDecoder = null
         android.os.Handler(android.os.Looper.getMainLooper()).post { features.stop() }
@@ -126,6 +136,17 @@ class CarSession(
         encoder = null
         display.release()
         synchronized(frameLock) { dataStream = null; pullQueue.clear() }
+    }
+
+    /** Stops the probe this session started, leaving a Car Preview probe alone. */
+    private fun stopOwnedProbe() {
+        val probe = dev.caraalink.aa.AaSessionProbe.active ?: return
+        if (!dev.caraalink.aa.AaSessionProbe.isOwnedBySession(probe)) {
+            logger.log("not stopping the running AA session: this session did not start it")
+            return
+        }
+        dev.caraalink.aa.AaSessionProbe.clearOwnedBySession(probe)
+        probe.stop()
     }
 
     private fun onClientInfo(info: JSONObject) {
@@ -193,6 +214,7 @@ class CarSession(
             val probe = dev.caraalink.aa.AaSessionProbe(context)
             probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
             probe.onGaveUp = { main.post { onAaNotResponding() } }
+            dev.caraalink.aa.AaSessionProbe.markOwnedBySession(probe)
             probe.start()
             openingAa = false
             main.post { if (!released) showAaSurface() }
@@ -267,6 +289,11 @@ class CarSession(
         logger.log("stats 5s: requests=${frameRequests - req} sent=${framesSent - sent} encoded=${framesEncoded - enc} " +
             "queued=${pullQueue.size} pending=$pendingRequests | ${dev.caraalink.diagnostics.PerfStats.summary()}")
         statsAt = Triple(frameRequests, framesSent, framesEncoded)
+        // The diagnostics screen reads these; before this they were fields nothing ever wrote, so it
+        // showed a permanent 0 that looked like a measurement.
+        transport?.let { t ->
+            ConnectionStateHolder.update { it.copy(bytesRead = t.bytesRead, bytesWritten = t.bytesWritten) }
+        }
     }
 
     private val aaWatchdogTick = object : Runnable {
@@ -294,7 +321,7 @@ class CarSession(
                         if (lostServer(connectionActive = false, inactiveForMs = now - inactiveSince)) {
                             logger.log("AA watchdog: no connection for ${now - inactiveSince}ms -- server lost")
                             inactiveSince = 0L
-                            probe.stop()
+                            stopOwnedProbe()
                             if (mayAutoOpenAa(released, display.screen)) openAndroidAuto()
                             return
                         }
@@ -307,7 +334,7 @@ class CarSession(
                             // The server accepts but never answers ("goes deaf"); say so instead of a black screen.
                             logger.log("AA watchdog: no video after ${startupMs}ms startup grace -- not responding")
                             dev.caraalink.diagnostics.PerfStats.aaReconnects++
-                            probe.stop()
+                            stopOwnedProbe()
                             onAaNotResponding()
                             return
                         }
@@ -324,7 +351,7 @@ class CarSession(
                             "streak $watchdogRestartStreak) -- restarting session")
                         dev.caraalink.diagnostics.PerfStats.aaReconnects++
                         watchdogRestartStreak++
-                        probe.stop()
+                        stopOwnedProbe()
                         if (mayAutoOpenAa(released, display.screen)) openAndroidAuto()
                     } else if (staleMs < AA_WATCHDOG_CHECK_MS) {
                         // A frame actually arrived since the last tick -- the
@@ -348,7 +375,7 @@ class CarSession(
             logger.log("AA video settings changed -- reconnecting session")
             // A tick before the reopen would take the stopped session for an exit and stay on Closed.
             aaWatchdog.removeCallbacks(aaWatchdogTick)
-            dev.caraalink.aa.AaSessionProbe.active?.stop()
+            stopOwnedProbe()
             // A warm restart needs a moment for gearhead to tear down the old session.
             aaWatchdog.postDelayed({ if (mayAutoOpenAa(released, display.screen)) openAndroidAuto() }, 1500)
         }
@@ -399,7 +426,8 @@ class CarSession(
         this.config = config
         CarScreenInfo.update(config.width, config.height)
         val fps = if (config.wantFps > 0) config.wantFps else 30
-        // The car's own request, as CarbitLink sends it; the setting only covers a car that asks for none.
+        // The car's own request, as CarbitLink sends it; the setting only covers a car that asks for
+        // none. "Lighter stream" caps it first -- see MirrorControlChannel's clamp.
         val bitRate = if (config.bitRate > 0) config.bitRate else dev.caraalink.settings.AppSettings.videoBitrateKbps(context) * 1000
         // The dongle re-sends this CONFIG_CAPTURE control message on its own
         // periodically -- not just on an actual resolution/orientation change

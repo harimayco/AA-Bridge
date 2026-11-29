@@ -21,6 +21,7 @@ class MirrorControlChannelTest {
 
     private lateinit var host: FakeMirrorHost
     private lateinit var channel: MirrorControlChannel
+    private lateinit var logger: DiagnosticLogger
     private lateinit var stream: FakeStream
 
     @Before
@@ -28,6 +29,7 @@ class MirrorControlChannelTest {
         val context = mock(Context::class.java)
         `when`(context.getExternalFilesDir(null)).thenReturn(createTempDir())
         val logger = DiagnosticLogger(context, "test")
+        this.logger = logger
         host = FakeMirrorHost()
         channel = MirrorControlChannel(logger, host)
         stream = FakeStream()
@@ -68,6 +70,28 @@ class MirrorControlChannelTest {
 
         assertEquals(1, host.startVideoCalls)
         assertEquals(0x71, msgType(stream.written.single()))
+    }
+
+    @Test
+    fun `a clamped CONFIG_CAPTURE is what the host and the reply both use`() {
+        // The contract "lighter stream" depends on: one size for the encoder, the same size on the
+        // wire back to the car. Two different numbers here is a cropped or squeezed picture.
+        val clamped = MirrorControlChannel(logger, host, clamp = { it.clampedTo(StreamLimits()) })
+        clamped.onOpen(stream)
+        val body = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(1920).putShort(720).putInt(30).putInt(2).putInt(0)
+            .putShort(0).putShort(0).putInt(4_194_304).array()
+
+        clamped.onData(stream, req(MirrorControlChannel.REQ_CONFIG_CAPTURE, body))
+
+        assertEquals(1280, host.capturedConfigs.single().width)
+        assertEquals(480, host.capturedConfigs.single().height)
+        assertEquals(2_500_000, host.capturedConfigs.single().bitRate)
+
+        val rb = ByteBuffer.wrap(stream.written.single(), 8, stream.written.single().size - 8).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(MirrorControlChannel.H264, rb.int)
+        assertEquals(1280, rb.short.toInt() and 0xFFFF)
+        assertEquals(480, rb.short.toInt() and 0xFFFF)
     }
 
     @Test

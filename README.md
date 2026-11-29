@@ -53,6 +53,10 @@ The app walks you through this the first time:
 
 - **Cable:** plug in. Android Auto opens on the car screen by itself.
 - **Wireless:** open AA Bridge. It finds your car and connects. You can close the app after that.
+- **Hotspot:** turn the phone's hotspot on, open the car's phone-link page, join the hotspot from the
+  car, then tap **Use this phone's hotspot** in AA Bridge. The app listens on its usual ports and the
+  car dials in; nothing is scanned and no Wi-Fi Direct group is formed. This only works when the head
+  unit itself can join a Wi-Fi network — see Known limits.
 
 Plugging in the cable while connected wirelessly switches over without restarting Android Auto. Music, navigation voice and calls play through the phone's Bluetooth to the car, so keep the phone paired with the car.
 
@@ -67,6 +71,14 @@ Plugging in the cable while connected wirelessly switches over without restartin
 
 - Android Auto's developer mode is not an official feature, so an Android Auto update can break it.
 - QDLink cars work over cable only.
+- **Hotspot mode is experimental.** AA Bridge opens the same three ports the car uses
+  (`10920`–`10922`) and accepts connections on a private (LAN) address while the session runs, so
+  the head unit has to dial the phone's own address. Whether a given CarbitLink head unit does that
+  after joining a hotspot is not confirmed for every model: two of them were only ever observed over
+  Wi-Fi Direct. If the app sits on "Waiting for your car", leave the car's phone-link page open and
+  check the log for `car connected to tcp:` versus `refused tcp:`. Wi-Fi Direct remains the default.
+- Because a hotspot is a shared network, AA Bridge only listens during a hotspot session you start
+  yourself — it never opens those ports while idle, and never auto-starts hotspot mode.
 
 ## Building
 
@@ -76,7 +88,28 @@ Needs JDK 17 and the Android SDK.
 ./gradlew assembleDebug
 ```
 
-Release builds are signed only when `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword) is in the project root. It is gitignored.
+### Branches and CI
+
+| Branch | Workflow | What it produces |
+|---|---|---|
+| `develop` | `Debug build` | Unit tests + debug APK artifact, every push |
+| any branch, via PR | `Debug build` | Same, so a change is checked before it reaches `main` |
+| `main` | `Release` | R8-minified, resource-shrunk, signed release APK published under `AA-Bridge.apk` |
+
+Releases are cut by **bumping the version**, not by pushing to `main`: set `versionCode` and
+`versionName` in `app/build.gradle.kts`, merge to `main`, and the `v<versionName>` tag appears with
+the APK attached. Pushing to `main` without a bump makes the workflow fail on purpose rather than
+overwrite a build people already downloaded.
+
+Release builds are signed only when the key is available:
+
+- locally, from `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword) in the project root — gitignored;
+- in CI, from the `AABRIDGE_KEYSTORE_BASE64`, `AABRIDGE_KEYSTORE_PASSWORD`, `AABRIDGE_KEY_ALIAS`
+  and `AABRIDGE_KEY_PASSWORD` secrets.
+
+Without a key the release still builds and still proves R8 and the resource shrinker are happy, but
+it comes out unsigned and nothing is published. The mapping file (`mapping.txt`) is uploaded as an
+artifact so a reported stack trace can be read back into source lines.
 
 ## Credits
 

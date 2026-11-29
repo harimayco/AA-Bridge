@@ -27,6 +27,9 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
     private var thread: HandlerThread? = null
     private var freeInputs = LinkedBlockingQueue<Int>()
 
+    /** Set when a frame could not be queued; cleared by the next keyframe. */
+    private var waitingForKeyframe = false
+
     @Synchronized
     fun start(surface: Surface) {
         stop()
@@ -61,21 +64,32 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
         codec = c
         thread = t
         freeInputs = inputs
+        waitingForKeyframe = false
     }
 
     @Synchronized
     fun feed(timestampUs: Long, nal: ByteArray) {
         val c = codec ?: return
+        // A dropped frame leaves the decoder's reference chain broken: every later P-frame then
+        // paints garbage over the last good picture until an IDR arrives. Refusing to feed those
+        // keeps the last good frame on screen (a freeze) instead of corrupting it, and the picture
+        // comes back on the stream's next keyframe -- which AA sends on its own schedule.
+        if (!shouldFeed(waitingForKeyframe, nal)) {
+            dev.caraalink.diagnostics.PerfStats.aaDecoderMisses++
+            return
+        }
         dev.caraalink.diagnostics.PerfStats.recordAaFrame(nal.size)
         try {
             val index = freeInputs.poll(10, TimeUnit.MILLISECONDS) ?: run {
                 dev.caraalink.diagnostics.PerfStats.aaDecoderMisses++
+                waitingForKeyframe = true
                 return
             }
             val buffer = c.getInputBuffer(index) ?: return
             buffer.clear()
             buffer.put(nal)
             c.queueInputBuffer(index, 0, nal.size, timestampUs, 0)
+            waitingForKeyframe = false
         } catch (e: Exception) {
             Log.w(TAG, "feed failed", e)
         }
@@ -90,9 +104,34 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
         codec = null
         thread?.quitSafely()
         thread = null
+        waitingForKeyframe = false
     }
 
-    private companion object {
-        const val TAG = "AaVideoDecoder"
+    companion object {
+        private const val TAG = "AaVideoDecoder"
+
+        /**
+         * True when [nal] may be handed to the decoder. While waiting for a keyframe only an IDR
+         * gets through, so a broken reference chain is never fed back in.
+         */
+        internal fun shouldFeed(waitingForKeyframe: Boolean, nal: ByteArray): Boolean =
+            !waitingForKeyframe || containsIdr(nal)
+
+        /** True if [nal] (one or more Annex-B NAL units) contains an IDR slice (type 5). */
+        internal fun containsIdr(nal: ByteArray): Boolean {
+            var i = 0
+            while (i < nal.size - 4) {
+                if (nal[i] == 0.toByte() && nal[i + 1] == 0.toByte() &&
+                    (nal[i + 2] == 1.toByte() || (nal[i + 2] == 0.toByte() && i + 3 < nal.size && nal[i + 3] == 1.toByte()))
+                ) {
+                    val headerAt = if (nal[i + 2] == 1.toByte()) i + 3 else i + 4
+                    if (headerAt < nal.size && (nal[headerAt].toInt() and 0x1F) == 5) return true
+                    i = headerAt
+                } else {
+                    i++
+                }
+            }
+            return false
+        }
     }
 }

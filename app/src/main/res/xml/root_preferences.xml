@@ -52,13 +52,17 @@
         <ListPreference
             android:key="audio_sample_rate"
             android:title="Sample rate"
+            android:summary="Not used: Android Auto's audio channel negotiates its own format (48 kHz stereo AAC)."
             android:entries="@array/sample_rate_entries"
             android:entryValues="@array/sample_rate_values"
-            android:defaultValue="48000" />
+            android:defaultValue="48000"
+            android:enabled="false" />
         <SwitchPreferenceCompat
             android:key="audio_stereo"
             android:title="Stereo"
-            android:defaultValue="true" />
+            android:summary="Not used: stereo is always requested for AA media audio."
+            android:defaultValue="true"
+            android:enabled="false" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Android Auto">
@@ -71,6 +75,11 @@
             android:title="Downscale resolution"
             android:summary="Send AA a 720p frame instead of 1080p -- fewer pixels for the same adaptive bitrate to cover, less blocky. Separate from Custom resolution below."
             android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="video_light_stream"
+            android:title="Lighter stream (slow car screens)"
+            android:summary="Cap what the car receives at 1280x720, 30 fps and 2.5 Mbps even if it asks for more. Softer picture, but it stops stuttering on head units whose decoder cannot keep up."
+            android:defaultValue="false" />
         <ListPreference
             android:key="aa_fill_mode"
             android:title="Car screen fill"
@@ -101,10 +110,11 @@
         <ListPreference
             android:key="usb_role_override"
             android:title="USB role override (debug)"
-            android:summary="Confirmed: phone is the USB accessory, head unit is the host. Only override for testing."
+            android:summary="Confirmed: the phone is the USB accessory and the car is the host. There is no other working role, so this is informational only."
             android:entries="@array/usb_role_entries"
             android:entryValues="@array/usb_role_values"
-            android:defaultValue="auto" />
+            android:defaultValue="auto"
+            android:enabled="false" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Updates">

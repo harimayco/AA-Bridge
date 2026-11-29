@@ -1,7 +1,7 @@
-name: Android CI
-# Auto-labels each run in the Actions list instead of a generic "Android
-# CI" repeated for every single run: a PR build names itself after the PR
-# (number + title), anything else after the branch and short commit.
+name: Debug build
+# Development CI: every push to develop (and every PR) builds the debug APK and runs the unit
+# tests, so a broken change is caught before it ever reaches main. Releases come from
+# release.yml, which only listens on main.
 run-name: >-
   ${{ github.event_name == 'pull_request'
     && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title)
@@ -9,7 +9,7 @@ run-name: >-
 
 on:
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
 
 permissions:
@@ -27,6 +27,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Accept Android SDK licenses
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
@@ -38,8 +47,24 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build debug APK and run unit tests
-        run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      # R8 only runs for release, and a broken shrinker rule would otherwise first show up when
+      # main tries to publish. Building the unsigned release here catches it on develop instead.
+      - name: Check the optimized release variant still builds
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/testDebugUnitTest
+          retention-days: 7
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
