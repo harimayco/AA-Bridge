@@ -39,8 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # gitSha() in app/build.gradle.kts shells out to git; a shallow clone still has HEAD,
-          # but a full fetch keeps the value stable if the task ever needs history.
+          # gitSha() in app/build.gradle.kts shells out to git, so keep the history it reads.
           fetch-depth: 0
 
       - name: Set up JDK 17
@@ -85,20 +84,6 @@ jobs:
             echo "::warning::AABRIDGE_KEYSTORE_BASE64 is not set, so the release APK is UNSIGNED and will not be published."
           fi
 
-      - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
-
-      - name: Check the release build really was optimized
-        run: |
-          APK=app/build/outputs/apk/release/app-release.apk
-          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
-          ls -l "$APK"
-          unzip -l "$APK" | grep -q "classes.dex"
-          # R8 only writes a mapping when shrinking/obfuscating actually ran. Without it the
-          # release variant silently fell back to an unoptimized build.
-          test -s app/build/outputs/mapping/release/mapping.txt
-          echo "APK $(stat -c%s "$APK") bytes, R8 mapping $(stat -c%s app/build/outputs/mapping/release/mapping.txt) bytes"
-
       - name: Read the version being published
         id: version
         run: |
@@ -110,7 +95,37 @@ jobs:
           echo "name=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Publishing v$VERSION ($CODE) from ${GITHUB_SHA::7}"
+          echo "Version under test: v$VERSION ($CODE) from ${GITHUB_SHA::7}"
+
+      # Fail before burning a full release build, and never silently replace a build people
+      # already downloaded: a new release means a bumped version.
+      - name: Refuse to republish a version that already shipped
+        if: steps.signing.outputs.signed == 'true' && inputs.force_republish != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists and this version was not bumped."
+            echo "Bump versionCode/versionName in app/build.gradle.kts to cut a new release."
+            echo "To intentionally replace the APK on the existing tag, re-run this workflow"
+            echo "from the Actions tab with 'force_republish' checked."
+            exit 1
+          fi
+          echo "$TAG does not exist yet -- this build will publish it."
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Check the release build really was optimized
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          unzip -l "$APK" | grep -q "classes.dex"
+          # R8 only writes a mapping when shrinking/obfuscating actually ran. Without it the
+          # release variant silently fell back to an unoptimized build.
+          test -s app/build/outputs/mapping/release/mapping.txt
+          echo "APK $(stat -c%s "$APK") bytes, R8 mapping $(stat -c%s app/build/outputs/mapping/release/mapping.txt) bytes"
 
       - name: Stage the APK under the name the README links to
         if: steps.signing.outputs.signed == 'true'
@@ -128,13 +143,6 @@ jobs:
           FORCE_REPUBLISH: ${{ inputs.force_republish }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            if [ "$FORCE_REPUBLISH" != "true" ]; then
-              echo "::error::$TAG already exists and this version was not bumped."
-              echo "Bumping the version is what produces a new release; if you really mean to"
-              echo "replace the APK on the existing tag, re-run this workflow with"
-              echo "force_republish checked. Refusing to silently overwrite a published build."
-              exit 1
-            fi
             gh release upload "$TAG" AA-Bridge.apk --clobber
           else
             gh release create "$TAG" AA-Bridge.apk \
