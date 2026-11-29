@@ -104,7 +104,7 @@ object HotspotDiscovery {
         }
         try {
             val tasks = hosts.map { host ->
-                Callable {
+                Callable<Pair<String, Int>?> {
                     // The hello port first: an answer there means the car is waiting to be asked.
                     when {
                         isOpen(host, HELLO_PORT) -> host to HELLO_PORT
@@ -113,8 +113,10 @@ object HotspotDiscovery {
                     }
                 }
             }
+            // Not every future finishes inside the budget, and a cancelled or failed one has no
+            // result: only the ones that did are answers.
             val answers = pool.invokeAll(tasks, SCAN_BUDGET_MS, TimeUnit.MILLISECONDS)
-                .mapNotNull { it.getOrNull() }
+                .mapNotNull { future -> runCatching { future.get() }.getOrNull() }
             val elapsed = System.currentTimeMillis() - started
             log(
                 "hotspot sweep ${network.iface}/${network.host}: ${hosts.size} hosts, " +

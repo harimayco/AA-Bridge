@@ -71,10 +71,37 @@ class AaSessionProbe(
         @Volatile
         var active: AaSessionProbe? = null
             private set
+
+        /**
+         * The probe the current car session started, if any.
+         *
+         * [active] alone can't answer "did the session start this, or did the driver?" -- Car
+         * Preview (Developer tools) runs a probe of its own, and a service shutting down used to
+         * stop that one too, killing a session someone was still using. CarSession sets this while
+         * it owns a probe and clears it on release.
+         */
+        @Volatile
+        var ownedBySession: AaSessionProbe? = null
+            private set
+
+        internal fun markOwnedBySession(probe: AaSessionProbe) {
+            ownedBySession = probe
+        }
+
+        internal fun clearOwnedBySession(probe: AaSessionProbe) {
+            if (ownedBySession === probe) ownedBySession = null
+        }
+
+        /** True when [probe] is still the one a car session owns, so a service may stop it. */
+        internal fun isOwnedBySession(probe: AaSessionProbe?): Boolean =
+            probe != null && ownedBySession === probe
     }
 
     private val logger = DiagnosticLogger(context, "aa-session")
     private val running = AtomicBoolean(false)
+
+    /** True for the on-phone Car Preview session, which the car path must never stop or take over. */
+    val isPreview: Boolean get() = config.preview
     /** Called each time the phone reaches service discovery, i.e. a session is up. */
     @Volatile
     var onEstablished: (() -> Unit)? = null
@@ -148,21 +175,7 @@ class AaSessionProbe(
     }
 
     /** True if [nal] (one or more Annex-B NAL units) contains an IDR slice (type 5). */
-    private fun containsIdr(nal: ByteArray): Boolean {
-        var i = 0
-        while (i < nal.size - 4) {
-            if (nal[i] == 0.toByte() && nal[i + 1] == 0.toByte() &&
-                (nal[i + 2] == 1.toByte() || (nal[i + 2] == 0.toByte() && i + 3 < nal.size && nal[i + 3] == 1.toByte()))
-            ) {
-                val headerAt = if (nal[i + 2] == 1.toByte()) i + 3 else i + 4
-                if (headerAt < nal.size && (nal[headerAt].toInt() and 0x1F) == 5) return true
-                i = headerAt
-            } else {
-                i++
-            }
-        }
-        return false
-    }
+    private fun containsIdr(nal: ByteArray): Boolean = AaVideoDecoder.containsIdr(nal)
 
     @Volatile
     private var activeChannel: AaTlsChannel? = null

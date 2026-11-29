@@ -70,8 +70,26 @@ object UpdateChecker {
         val body = get("https://api.github.com/repos/$OWNER/$REPO/releases/latest") ?: return null
         val json = JSONObject(body)
         val tag = json.getString("tag_name").removePrefix("v")
-        if (tag == BuildConfig.VERSION_NAME) return null
+        // Only newer. A build ahead of the latest release (a tester's pre-release, or a build made
+        // from a branch) used to be offered an *older* download, which fails to install with
+        // INSTALL_FAILED_VERSION_DOWNGRADE and reads as a broken app.
+        if (!isNewer(tag, BuildConfig.VERSION_NAME)) return null
         return UpdateInfo("Update available: v$tag", json.getString("html_url"), apkAssetUrl(json))
+    }
+
+    /**
+     * Dotted version numbers compared part by part, so 1.10 beats 1.9. Missing parts count as 0,
+     * and anything after a non-digit is ignored, so `1.4.0-beta1` compares as `1.4.0`.
+     */
+    internal fun isNewer(latest: String, installed: String): Boolean {
+        fun parts(v: String) = v.split('.').map { part -> part.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val a = parts(latest)
+        val b = parts(installed)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val diff = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
+            if (diff != 0) return diff > 0
+        }
+        return false
     }
 
     /** First `.apk` asset's direct download URL, or null if the release has none attached. */

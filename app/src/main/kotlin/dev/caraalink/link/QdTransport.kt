@@ -222,6 +222,11 @@ class QdTransport(
     private val closed = AtomicBoolean()
     private var writer: Thread? = null
     private var timer: Thread? = null
+
+    @Volatile override var bytesRead: Long = 0
+        private set
+    @Volatile override var bytesWritten: Long = 0
+        private set
     private val startedAt = System.currentTimeMillis()
     @Volatile private var lastReadAt = startedAt
     @Volatile private var reads = 0
@@ -297,6 +302,7 @@ class QdTransport(
                 val f = queue.take()
                 writeSince = System.currentTimeMillis()
                 conn.output.write(f.bytes)
+                bytesWritten += f.bytes.size
                 writeSince = 0L
                 backlog.addAndGet(-f.bytes.size)
             }
@@ -317,6 +323,7 @@ class QdTransport(
                     return
                 }
                 if (n == 0) continue
+                bytesRead += n
                 lastReadAt = System.currentTimeMillis()
                 if (++reads <= RAW_READS_LOGGED) logger.logBytes("QD RX raw #$reads", buf, n)
                 reader.feed(buf, n)

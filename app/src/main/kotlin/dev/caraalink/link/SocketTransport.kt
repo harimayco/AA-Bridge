@@ -16,6 +16,13 @@ import kotlin.concurrent.thread
 /** What [CarSession] needs from a link to the car, USB or WiFi. */
 interface CarTransport {
     fun stop(reason: String = "stopped")
+
+    /**
+     * Bytes read from and written to the car. The diagnostics screen shows these, so a transport
+     * that does not count reports 0 rather than a made-up number.
+     */
+    val bytesRead: Long get() = 0L
+    val bytesWritten: Long get() = 0L
 }
 
 /**
@@ -43,6 +50,11 @@ class SocketTransport(
     private val streams = CopyOnWriteArrayList<SocketStream>()
     private val nextId = AtomicInteger(1)
     private val dispatch = Any()
+
+    @Volatile override var bytesRead: Long = 0
+        private set
+    @Volatile override var bytesWritten: Long = 0
+        private set
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
@@ -107,6 +119,7 @@ class SocketTransport(
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
+                bytesRead += n
                 if (reads++ < 2) logger.logBytes("RX tcp:$port", buf, n)
                 synchronized(dispatch) { handler.onData(stream, buf.copyOf(n)) }
             }
@@ -130,7 +143,9 @@ class SocketTransport(
             try {
                 val out = socket.getOutputStream()
                 while (!closed) {
-                    out.write(queue.take().bytes)
+                    val chunk = queue.take().bytes
+                    out.write(chunk)
+                    bytesWritten += chunk.size
                 }
             } catch (_: InterruptedException) {
             } catch (e: IOException) {

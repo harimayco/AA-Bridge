@@ -94,6 +94,11 @@ class AdbTransport(
     @Volatile private var maxData = 4096
     private var readThread: Thread? = null
 
+    @Volatile override var bytesRead: Long = 0
+        private set
+    @Volatile override var bytesWritten: Long = 0
+        private set
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
         readThread = Thread({
@@ -172,6 +177,7 @@ class AdbTransport(
                 val n = conn.input.read(buffer)
                 if (n < 0) break
                 if (n == 0) continue
+                bytesRead += n
                 pending += buffer.copyOfRange(0, n)
                 while (true) {
                     while (pending.size >= 24 && !headerValid(pending)) pending = pending.copyOfRange(1, pending.size)
@@ -255,6 +261,7 @@ class AdbTransport(
                 if (payload.isNotEmpty()) conn.output.write(payload)
                 conn.output.flush()
             }
+            bytesWritten += 24L + payload.size
         } catch (e: IOException) {
             logger.log("write failed: ${e.message}")
             Thread { stop("write failed: ${e.message}") }.start()

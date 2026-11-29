@@ -98,6 +98,7 @@ class UsbLinkForegroundService : Service() {
         }
         if (it.phase == ConnectionPhase.STREAMING) {
             handler.post { transportReconnectAttempts = 0 }
+            handler.post { ConnectionStateHolder.update { s -> s.copy(reconnectAttempts = 0) } }
             AppSettings.setCarConnectedOnce(this)
         }
     }
@@ -650,6 +651,12 @@ class UsbLinkForegroundService : Service() {
 
     private fun scheduleTransportReconnect() {
         val accessory = pendingAccessory ?: return
+        // Settings > Connection > Auto-reconnect. This switch used to be wired to nothing at all.
+        if (!AppSettings.autoReconnectUsb(this)) {
+            Log.i(TAG, "scheduleTransportReconnect: auto-reconnect is off in Settings")
+            stopSelfCleanly()
+            return
+        }
         val qd = accessory.manufacturer == QdTransport.MANUFACTURER
         // QDLink keeps trying while plugged in; an unplug still stops the service through detachReceiver.
         if (!qd && transportReconnectAttempts >= MAX_TRANSPORT_RECONNECT_ATTEMPTS) {
@@ -658,6 +665,7 @@ class UsbLinkForegroundService : Service() {
             return
         }
         transportReconnectAttempts++
+        ConnectionStateHolder.update { it.copy(reconnectAttempts = transportReconnectAttempts) }
         val delayMs = if (qd) QD_RECONNECT_DELAYS_MS[minOf(transportReconnectAttempts, QD_RECONNECT_DELAYS_MS.size) - 1]
             else TRANSPORT_RECONNECT_BASE_DELAY_MS * (1L shl (transportReconnectAttempts - 1))
         Log.i(TAG, "scheduleTransportReconnect: attempt $transportReconnectAttempts in ${delayMs}ms")
@@ -688,8 +696,11 @@ class UsbLinkForegroundService : Service() {
         closeWireless(disconnect = true)
         session?.stop()
         session = null
-        // Wireless sessions leave Android Auto running for a handover; the service ending is the last owner.
-        dev.caraalink.aa.AaSessionProbe.active?.stop()
+        // A cable session that never reached Android Auto leaves a needs-tap notification behind;
+        // CarSession stops the probe it owns, but this covers the case where it never started one.
+        dev.caraalink.aa.AaSessionProbe.active?.let { probe ->
+            if (dev.caraalink.aa.AaSessionProbe.isOwnedBySession(probe)) probe.stop()
+        }
         // Searching phases end with the service; NOT_FOUND, FAILED and WIFI_OFF stay for Home.
         ConnectionStateHolder.update {
             val active = it.wireless == WirelessPhase.SEARCHING || it.wireless == WirelessPhase.CONNECTING ||
