@@ -57,7 +57,9 @@ class HotspotDiscoveryTest {
         )
 
         assertNull(target)
-        assertTrue("log should say the hotspot looks off: $logged", logged.contains("hotspot is actually on"))
+        // Matching on log prose is brittle; these two tokens are what the diagnostic has to name.
+        assertTrue("log should name the missing interface: $logged", logged.contains("IPv4"))
+        assertTrue("log should blame the hotspot: $logged", logged.contains("hotspot"))
     }
 
     @Test
