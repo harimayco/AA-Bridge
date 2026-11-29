@@ -1,6 +1,6 @@
-# AA Bridge 1.5.0-beta1
+# AA Bridge 1.4.1-beta1
 
-**Beta.** A performance release to be tried on a real car before it becomes 1.5.0. The picture now
+**Beta.** A performance release to be tried on a real car before it becomes 1.4.1. The picture now
 does less repeated work on its way from Android Auto to the car screen, and the phone backs the
 stream off by itself when it starts to throttle.
 
