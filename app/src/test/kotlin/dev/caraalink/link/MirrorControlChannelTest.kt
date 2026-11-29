@@ -56,7 +56,8 @@ class MirrorControlChannelTest {
         assertEquals(1920, host.capturedConfigs[0].width)
         assertEquals(720, host.capturedConfigs[0].height)
 
-        val reply = stream.written.single()        assertEquals(0x11, msgType(reply))
+        val reply = stream.written.single()
+        assertEquals(0x11, msgType(reply))
         val rb = ByteBuffer.wrap(reply, 8, reply.size - 8).order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(MirrorControlChannel.H264, rb.int)
         assertEquals(1920, rb.short.toInt() and 0xFFFF)
