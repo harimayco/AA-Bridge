@@ -17,6 +17,8 @@ captures/
 *.keystore
 *.jks
 keystore.properties
+# Everything tools/make-release-key.ps1 writes: the release key, its secrets, and CI's copy.
+tools/release/
 # Exception: a shared, non-secret DEBUG-only key committed on purpose so
 # local builds and CI produce the same signature (see app/build.gradle.kts).
 # Never do this for a release keystore.
