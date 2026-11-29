@@ -71,8 +71,8 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      # A release signed by a key nobody has is still worth building: it proves R8, resource
-      # shrinking and the release variant compile. It just isn't publishable.
+      # A release with no key still builds: it proves R8, resource shrinking and the release
+      # variant compile. It just cannot be installed, so it is never published.
       - name: Check release signing
         id: signing
         run: |
@@ -96,6 +96,28 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version under test: v$VERSION ($CODE) from ${GITHUB_SHA::7}"
+
+      # Fail in seconds, not after a two-minute packageRelease, and name what is actually wrong.
+      # A missing alias and a keystore copied from somewhere else look identical from Gradle.
+      - name: Check the keystore and alias actually match
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          KS="$GITHUB_WORKSPACE/build/ci-release.keystore"
+          if [ ! -f "$KS" ]; then
+            echo "::error::the decoded keystore is missing at $KS"
+            echo "AABRIDGE_KEYSTORE_BASE64 length: ${#AABRIDGE_KEYSTORE_BASE64} (a real PKCS12 is ~5800)"
+            exit 1
+          fi
+          if keytool -list -keystore "$KS" -storepass "$AABRIDGE_KEYSTORE_PASSWORD" \
+              -alias "$AABRIDGE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "Keystore readable and AABRIDGE_KEY_ALIAS matches an entry."
+            exit 0
+          fi
+          echo "::error::AABRIDGE_KEY_ALIAS does not name an entry in this keystore."
+          echo "Entries present (alias names are not secret):"
+          keytool -list -keystore "$KS" -storepass "$AABRIDGE_KEYSTORE_PASSWORD" 2>/dev/null | grep -i "PrivateKeyEntry" || echo "  (none)"
+          echo "AABRIDGE_KEY_ALIAS length: ${#AABRIDGE_KEY_ALIAS} -- 'aabridge' is 8, and 9 usually means a copied newline."
+          exit 1
 
       # Fail before burning a full release build, and never silently replace a build people
       # already downloaded: a new release means a bumped version.
