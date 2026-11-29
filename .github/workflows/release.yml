@@ -1,0 +1,153 @@
+name: Release
+# Production release: only main. Builds the R8-optimized, resource-shrunk APK, signs it with the
+# project's own release key, attaches it to a GitHub Release, and keeps the R8 mapping file so a
+# shipped stack trace can still be read back into source lines.
+#
+# The asset is named AA-Bridge.apk on purpose: README.md's download link is
+# /releases/latest/download/AA-Bridge.apk, so a differently-named asset breaks every install link.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+    && format('Manual release @ {0}', github.sha)
+    || format('Release {0} @ {1}', github.ref_name, github.sha) }}
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_republish:
+        description: "Overwrite the APK on an existing release with the same version"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  # Two main pushes in a row must not race to publish the same tag.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      AABRIDGE_KEYSTORE_BASE64: ${{ secrets.AABRIDGE_KEYSTORE_BASE64 }}
+      AABRIDGE_KEYSTORE_PASSWORD: ${{ secrets.AABRIDGE_KEYSTORE_PASSWORD }}
+      AABRIDGE_KEY_ALIAS: ${{ secrets.AABRIDGE_KEY_ALIAS }}
+      AABRIDGE_KEY_PASSWORD: ${{ secrets.AABRIDGE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # gitSha() in app/build.gradle.kts shells out to git; a shallow clone still has HEAD,
+          # but a full fetch keeps the value stable if the task ever needs history.
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+
+      - name: Install required SDK platform/build-tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      # A release signed by a key nobody has is still worth building: it proves R8, resource
+      # shrinking and the release variant compile. It just isn't publishable.
+      - name: Check release signing
+        id: signing
+        run: |
+          if [ -n "$AABRIDGE_KEYSTORE_BASE64" ] && [ -n "$AABRIDGE_KEYSTORE_PASSWORD" ] && [ -n "$AABRIDGE_KEY_ALIAS" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release key present -- the APK will be signed and published."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::AABRIDGE_KEYSTORE_BASE64 is not set, so the release APK is UNSIGNED and will not be published."
+          fi
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Check the release build really was optimized
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          ls -l "$APK"
+          unzip -l "$APK" | grep -q "classes.dex"
+          # R8 only writes a mapping when shrinking/obfuscating actually ran. Without it the
+          # release variant silently fell back to an unoptimized build.
+          test -s app/build/outputs/mapping/release/mapping.txt
+          echo "APK $(stat -c%s "$APK") bytes, R8 mapping $(stat -c%s app/build/outputs/mapping/release/mapping.txt) bytes"
+
+      - name: Read the version being published
+        id: version
+        run: |
+          read -r VERSION CODE <<< "$(./gradlew -q :app:printVersion --no-daemon | tail -n1)"
+          if [ -z "$VERSION" ] || [ -z "$CODE" ]; then
+            echo "::error::could not read versionName/versionCode from Gradle"
+            exit 1
+          fi
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing v$VERSION ($CODE) from ${GITHUB_SHA::7}"
+
+      - name: Stage the APK under the name the README links to
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          cp "$APK" AA-Bridge.apk
+          ls -l AA-Bridge.apk
+
+      - name: Publish the GitHub Release
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          FORCE_REPUBLISH: ${{ inputs.force_republish }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$FORCE_REPUBLISH" != "true" ]; then
+              echo "::error::$TAG already exists and this version was not bumped."
+              echo "Bumping the version is what produces a new release; if you really mean to"
+              echo "replace the APK on the existing tag, re-run this workflow with"
+              echo "force_republish checked. Refusing to silently overwrite a published build."
+              exit 1
+            fi
+            gh release upload "$TAG" AA-Bridge.apk --clobber
+          else
+            gh release create "$TAG" AA-Bridge.apk \
+              --title "AA Bridge $TAG" \
+              --generate-notes \
+              --latest
+          fi
+
+      - name: Upload APK and mapping for inspection
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.version.outputs.name }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
+          retention-days: 30

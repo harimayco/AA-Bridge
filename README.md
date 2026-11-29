@@ -76,7 +76,28 @@ Needs JDK 17 and the Android SDK.
 ./gradlew assembleDebug
 ```
 
-Release builds are signed only when `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword) is in the project root. It is gitignored.
+### Branches and CI
+
+| Branch | Workflow | What it produces |
+|---|---|---|
+| `develop` | `Debug build` | Unit tests + debug APK artifact, every push |
+| any branch, via PR | `Debug build` | Same, so a change is checked before it reaches `main` |
+| `main` | `Release` | R8-minified, resource-shrunk, signed release APK published under `AA-Bridge.apk` |
+
+Releases are cut by **bumping the version**, not by pushing to `main`: set `versionCode` and
+`versionName` in `app/build.gradle.kts`, merge to `main`, and the `v<versionName>` tag appears with
+the APK attached. Pushing to `main` without a bump makes the workflow fail on purpose rather than
+overwrite a build people already downloaded.
+
+Release builds are signed only when the key is available:
+
+- locally, from `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword) in the project root — gitignored;
+- in CI, from the `AABRIDGE_KEYSTORE_BASE64`, `AABRIDGE_KEYSTORE_PASSWORD`, `AABRIDGE_KEY_ALIAS`
+  and `AABRIDGE_KEY_PASSWORD` secrets.
+
+Without a key the release still builds and still proves R8 and the resource shrinker are happy, but
+it comes out unsigned and nothing is published. The mapping file (`mapping.txt`) is uploaded as an
+artifact so a reported stack trace can be read back into source lines.
 
 ## Credits
 
