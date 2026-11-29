@@ -89,7 +89,7 @@ class CarSession(
 
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
         val pxc = PxcChannel(logger, { info -> onClientInfo(info) }, features::replyBody).also { this.pxc = it }
-        val ctrl = MirrorControlChannel(logger, this, context, limits = { streamLimits() })
+        val ctrl = MirrorControlChannel(logger, this, context, clamp = { cfg -> cfg.clampedTo(streamLimits()) })
         val data = MirrorDataChannel(logger, this)
         return { service ->
             when (service) {
