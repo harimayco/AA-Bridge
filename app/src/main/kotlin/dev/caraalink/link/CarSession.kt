@@ -102,11 +102,23 @@ class CarSession(
     }
 
     /**
-     * Settings > Video > Lighter stream. Read per request, not once, so toggling it mid-drive
-     * rebuilds the encoder on the car's next `CONFIG_CAPTURE` instead of needing a reconnect.
+     * Settings > Video > Lighter stream, plus whatever the phone's thermal state demands. Read per
+     * request, not once, so toggling it -- or the phone getting hot -- rebuilds the encoder on the
+     * car's next `CONFIG_CAPTURE` instead of needing a reconnect.
      */
-    fun streamLimits(): StreamLimits? =
-        if (dev.caraalink.settings.AppSettings.lightStream(context)) StreamLimits() else null
+    fun streamLimits(): StreamLimits? {
+        val thermal = thermalStatus()
+        val thermalCap = ThermalPolicy.limitsFor(thermal)
+        if (thermalCap != null) logger.log("thermal status $thermal -- capping the stream")
+        val presetCap = if (dev.caraalink.settings.AppSettings.lightStream(context)) StreamLimits() else null
+        return tightest(presetCap, thermalCap)
+    }
+
+    /** 0 on anything before Android 10, which is the only version without thermal status. */
+    private fun thermalStatus(): Int = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return@runCatching 0
+        context.getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus ?: 0
+    }.getOrDefault(0)
 
     private fun onTransportClosed(reason: String) {
         Log.i(TAG, "transport closed: $reason")
@@ -445,7 +457,7 @@ class CarSession(
         }
         lastBitRate = bitRate
         encoder?.release()
-        val enc = CarVideoEncoder(config.encodeWidth, config.encodeHeight, fps, bitRate, ::onEncodedFrame, logger::log)
+        val enc = CarVideoEncoder(config.encodeWidth, config.encodeHeight, fps, bitRate, onFrame = ::onEncodedFrame, log = logger::log)
         try {
             enc.start()
         } catch (e: Exception) {
