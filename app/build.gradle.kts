@@ -43,8 +43,8 @@ val versionNameOverride = providers.gradleProperty("versionName").orNull
  * Stamped into BuildConfig and into the release tag, so both come from one place.
  * Bump the fallback here when cutting a release by hand.
  */
-val appVersionCode: Int = versionCodeOverride ?: 9
-val appVersionName: String = versionNameOverride ?: "1.4.1-beta1"
+val appVersionCode: Int = versionCodeOverride ?: 10
+val appVersionName: String = versionNameOverride ?: "1.4.1"
 
 /** Short commit this build was made from, written to the diagnostic log. */
 fun gitSha(): String = runCatching {
