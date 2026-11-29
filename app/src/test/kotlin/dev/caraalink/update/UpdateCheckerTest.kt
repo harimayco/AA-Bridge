@@ -44,18 +44,20 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun theFinalReleaseIsNewerThanItsOwnBeta() {
-        // Same numbers, but 1.4.0 supersedes 1.4.0-beta1, so a tester on the beta is told.
-        assertTrue(UpdateChecker.isNewer(latest = "1.4.0", installed = "1.4.0-beta1"))
-        // And one beta is newer than the previous beta.
-        assertFalse(UpdateChecker.isNewer(latest = "1.4.0-beta1", installed = "1.4.0-beta1"))
+    fun theFinalReleaseIsNeverOfferedOverItsOwnBeta() {
+        // Deliberate: GitHub release metadata has no versionCode, so the app cannot tell whether
+        // installing the final release over the beta would be refused as a downgrade. The beta
+        // tester installs it by hand instead of being handed a download that fails.
+        assertFalse(UpdateChecker.isNewer(latest = "1.5.0", installed = "1.5.0-beta1"))
+        // A genuinely higher number is still offered.
+        assertTrue(UpdateChecker.isNewer(latest = "1.6.0", installed = "1.5.0-beta1"))
     }
 
     @Test
     fun aPrereleaseIsRecognised() {
-        assertTrue(UpdateChecker.isPrerelease("1.4.0-beta1"))
-        assertTrue(UpdateChecker.isPrerelease("1.4.0-rc2"))
-        assertFalse(UpdateChecker.isPrerelease("1.4.0"))
-        assertFalse(UpdateChecker.isPrerelease("1.4"))
+        assertTrue(UpdateChecker.isPrerelease("1.5.0-beta1"))
+        assertTrue(UpdateChecker.isPrerelease("1.5.0-rc2"))
+        assertFalse(UpdateChecker.isPrerelease("1.5.0"))
+        assertFalse(UpdateChecker.isPrerelease("1.5"))
     }
 }

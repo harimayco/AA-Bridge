@@ -83,7 +83,13 @@ object UpdateChecker {
 
     /**
      * Dotted version numbers compared part by part, so 1.10 beats 1.9. Missing parts count as 0,
-     * and anything after a non-digit is ignored, so `1.4.0-beta1` compares as `1.4.0`.
+     * and anything after a non-digit is ignored, so `1.5.0-beta1` compares as `1.5.0`.
+     *
+     * A final release is deliberately NOT treated as newer than a pre-release with the same number.
+     * The release metadata on GitHub does not carry the APK's versionCode, so the app cannot know
+     * whether that release would install over the beta or be refused as a downgrade -- and offering
+     * a download that fails to install is the exact bug this function exists to prevent. A beta
+     * tester installs the final build themselves; everyone else is never offered a beta at all.
      */
     internal fun isNewer(latest: String, installed: String): Boolean {
         fun parts(v: String) = v.split('.').map { part -> part.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
@@ -93,11 +99,7 @@ object UpdateChecker {
             val diff = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
             if (diff != 0) return diff > 0
         }
-        // Same numbers: the final release is newer than its own pre-release, so a beta tester is
-        // told about 1.4.0 when they are on 1.4.0-beta1. Two betas of the same number are not
-        // ordered against each other -- versionCode is what makes beta2 installable over beta1,
-        // and testers follow the repository anyway.
-        return isPrerelease(installed) && !isPrerelease(latest)
+        return false
     }
 
     /** True for `1.4.0-beta1`: anything with a suffix after the numeric parts. */

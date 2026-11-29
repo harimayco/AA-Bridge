@@ -1,14 +1,14 @@
-# AA Bridge 1.4.0-beta1
+# AA Bridge 1.5.0-beta1
 
-**Beta.** A performance release to be tried on a real car before it becomes 1.4.0. The picture now
+**Beta.** A performance release to be tried on a real car before it becomes 1.5.0. The picture now
 does less repeated work on its way from Android Auto to the car screen, and the phone backs the
 stream off by itself when it starts to throttle.
 
 No new features. If 1.4.0 looks fine on your car, this should look the same or steadier.
 
-> **This is a pre-release.** It is not offered to people on the stable build, and installing it does
-> not change anything for them. If you try it, please check the debug overlay and report whether
-> `Mirror` fps and `dropped` improved — that is the whole question this beta exists to answer.
+> **This is a pre-release.** It is not offered to people on 1.4.0, and installing it changes nothing
+> for them. If you try it, please check the debug overlay and report whether `Mirror` fps and
+> `dropped` improved — that is the whole question this beta exists to answer.
 
 ## What changed underneath
 
