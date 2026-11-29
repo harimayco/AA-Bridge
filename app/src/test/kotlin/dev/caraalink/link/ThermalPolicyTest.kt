@@ -71,12 +71,13 @@ class ThermalPolicyTest {
 
     @Test
     fun aThermalCapAppliesEvenWhenThePresetIsOff() {
-        // The preset is a preference; thermal is a fact about the phone. The cap must still bite.
+        // The preset is a preference; thermal is a fact about the phone. The cap must still bite:
+        // 1920x720 scaled by 1280/1920 = 1280x480, at 24 fps and 1.5 Mbps.
         val carRequest = CaptureConfig(1920, 720, 30, 1, 4_194_304, 1, 0, 0)
 
         val capped = carRequest.clampedTo(ThermalPolicy.limitsFor(ThermalPolicy.SEVERE))
 
-        assertEquals(640 to 240, capped.width to capped.height)
+        assertEquals(1280 to 480, capped.width to capped.height)
         assertEquals(24, capped.wantFps)
         assertEquals(1_500_000, capped.bitRate)
     }
