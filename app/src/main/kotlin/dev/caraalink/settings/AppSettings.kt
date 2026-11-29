@@ -162,6 +162,14 @@ object AppSettings {
     fun videoDownscale720p(context: Context): Boolean =
         prefs(context).getBoolean("video_downscale_720p", true)
 
+    /**
+     * Send the car a smaller, cheaper stream no matter what it asks for: at most 1280x720,
+     * 30 fps and 2.5 Mbps. For head units whose decoder cannot keep up with CarbitLink's own
+     * 1920x720 @ 4 Mbps request; the picture is softer, but it stops stuttering.
+     */
+    fun lightStream(context: Context): Boolean =
+        prefs(context).getBoolean("video_light_stream", false)
+
     /** Moves every install once onto 720p at 30 fps, which tested much faster than 1080p at 60. */
     fun applyFastVideoDefaults(context: Context) {
         val p = prefs(context)

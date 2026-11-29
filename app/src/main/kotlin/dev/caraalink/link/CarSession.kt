@@ -89,7 +89,7 @@ class CarSession(
 
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
         val pxc = PxcChannel(logger, { info -> onClientInfo(info) }, features::replyBody).also { this.pxc = it }
-        val ctrl = MirrorControlChannel(logger, this, context)
+        val ctrl = MirrorControlChannel(logger, this, context, limits = { streamLimits() })
         val data = MirrorDataChannel(logger, this)
         return { service ->
             when (service) {
@@ -100,6 +100,13 @@ class CarSession(
             }
         }
     }
+
+    /**
+     * Settings > Video > Lighter stream. Read per request, not once, so toggling it mid-drive
+     * rebuilds the encoder on the car's next `CONFIG_CAPTURE` instead of needing a reconnect.
+     */
+    fun streamLimits(): StreamLimits? =
+        if (dev.caraalink.settings.AppSettings.lightStream(context)) StreamLimits() else null
 
     private fun onTransportClosed(reason: String) {
         Log.i(TAG, "transport closed: $reason")
@@ -419,7 +426,8 @@ class CarSession(
         this.config = config
         CarScreenInfo.update(config.width, config.height)
         val fps = if (config.wantFps > 0) config.wantFps else 30
-        // The car's own request, as CarbitLink sends it; the setting only covers a car that asks for none.
+        // The car's own request, as CarbitLink sends it; the setting only covers a car that asks for
+        // none. "Lighter stream" caps it first -- see MirrorControlChannel's clamp.
         val bitRate = if (config.bitRate > 0) config.bitRate else dev.caraalink.settings.AppSettings.videoBitrateKbps(context) * 1000
         // The dongle re-sends this CONFIG_CAPTURE control message on its own
         // periodically -- not just on an actual resolution/orientation change
