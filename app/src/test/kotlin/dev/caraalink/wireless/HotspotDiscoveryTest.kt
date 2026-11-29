@@ -116,6 +116,43 @@ class HotspotDiscoveryTest {
     }
 
     @Test
+    fun theHotspotIsChosenOverTheHomeWifiThePhoneSitsOn() {
+        val networks = listOf(
+            HotspotDiscovery.LocalNetwork("wlan0", v4("192.168.1.6")),
+            HotspotDiscovery.LocalNetwork("ap0", v4("10.240.124.138")),
+        )
+
+        val sweepable = HotspotDiscovery.sweepableNetworks(networks, stationIface = "wlan0")
+
+        // Sweeping 192.168.1.0/24 is someone else's network, and a logged drive spent 4.5s there.
+        assertEquals(listOf("ap0"), sweepable.map { it.iface })
+        assertTrue(HotspotDiscovery.looksLikeAccessPoint("ap0"))
+        assertTrue(HotspotDiscovery.looksLikeAccessPoint("swlan0"))
+        assertTrue(HotspotDiscovery.looksLikeAccessPoint("softap0"))
+        assertFalse(HotspotDiscovery.looksLikeAccessPoint("wlan0"))
+    }
+
+    @Test
+    fun withoutAnAccessPointTheStationNetworkIsUsedAsTheLastResort() {
+        // The head unit shares its own hotspot and the phone joined it: there is no ap0 to prefer.
+        val networks = listOf(
+            HotspotDiscovery.LocalNetwork("wlan0", v4("192.168.1.6")),
+            HotspotDiscovery.LocalNetwork("wlan1", v4("192.168.43.2")),
+        )
+
+        val sweepable = HotspotDiscovery.sweepableNetworks(networks, stationIface = "wlan0")
+
+        assertEquals(listOf("wlan1"), sweepable.map { it.iface })
+    }
+
+    @Test
+    fun withOnlyTheStationNetworkItIsStillTried() {
+        val networks = listOf(HotspotDiscovery.LocalNetwork("wlan0", v4("192.168.1.6")))
+
+        assertEquals(networks, HotspotDiscovery.sweepableNetworks(networks, stationIface = "wlan0"))
+    }
+
+    @Test
     fun hotspotStatusStartsIdleSoTheWaitingScreenShowsNoStaleFailure() {
         assertEquals(HotspotStatus.IDLE, dev.caraalink.connection.ConnectionSnapshot().hotspotStatus)
         assertNull(dev.caraalink.connection.ConnectionSnapshot().hotspotAddress)
