@@ -53,6 +53,11 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon
 
+      # R8 only runs for release, and a broken shrinker rule would otherwise first show up when
+      # main tries to publish. Building the unsigned release here catches it on develop instead.
+      - name: Check the optimized release variant still builds
+        run: ./gradlew assembleRelease --no-daemon
+
       - name: Upload unit test results
         if: always()
         uses: actions/upload-artifact@v7
