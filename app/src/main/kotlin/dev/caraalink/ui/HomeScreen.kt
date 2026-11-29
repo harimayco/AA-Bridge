@@ -116,6 +116,12 @@ fun startWireless(context: Context, address: String? = null, name: String? = nul
     context.startForegroundService(intent)
 }
 
+/** Opens the session's listening ports and waits for the car to dial in over this phone's own hotspot. */
+fun startHotspot(context: Context) {
+    val intent = Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_HOTSPOT)
+    context.startForegroundService(intent)
+}
+
 private fun retryWireless(context: Context, connection: ConnectionSnapshot) {
     val car = carToRetry(connection, AppSettings.wirelessCar(context))
     startWireless(context, car?.address, car?.name)
@@ -135,7 +141,6 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
     val searchName = carToRetry(connection, AppSettings.wirelessCar(context))?.name
     val carName = connection.carName ?: searchName ?: stringResource(R.string.state_connected)
     val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
-
     Column(
         Modifier
             .fillMaxSize()
@@ -160,7 +165,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
             when (state) {
                 HomeState.READY -> StatusRing(RingMode.IDLE, car, stringResource(R.string.ring_ready))
                 HomeState.SEARCHING -> StatusRing(RingMode.SPIN, car, stringResource(R.string.ring_searching))
-                HomeState.CONNECTING -> StatusRing(RingMode.SPIN, car, stringResource(R.string.ring_connecting))
+                HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> StatusRing(RingMode.SPIN, car, stringResource(R.string.ring_connecting))
                 HomeState.CONNECTED -> StatusRing(RingMode.FULL, car, stringResource(R.string.ring_connected))
                 HomeState.NEEDS_TAP -> StatusRing(RingMode.ALERT, painterResource(R.drawable.ic_touch_app), stringResource(R.string.ring_needs_tap))
                 HomeState.NOT_FOUND -> StatusRing(RingMode.ALERT, warning, stringResource(R.string.ring_not_found))
@@ -172,6 +177,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                 HomeState.NEEDS_TAP -> stringResource(R.string.home_needs_tap_title)
                 HomeState.CONNECTED -> carName
                 HomeState.SEARCHING, HomeState.CONNECTING -> searchName ?: stringResource(R.string.nearby_your_car)
+                HomeState.WAITING_HOTSPOT -> stringResource(R.string.home_hotspot_waiting_title)
                 HomeState.NOT_FOUND -> if (connection.wireless == WirelessPhase.FAILED) {
                     stringResource(R.string.home_failed_title, searchName ?: "")
                 } else {
@@ -185,12 +191,22 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                 HomeState.CONNECTED -> R.string.home_connected_body
                 HomeState.SEARCHING -> R.string.home_searching_body
                 HomeState.CONNECTING -> R.string.home_connecting_body
+                HomeState.WAITING_HOTSPOT -> R.string.home_hotspot_waiting_body
                 HomeState.NOT_FOUND -> R.string.home_not_found_body
                 HomeState.WIFI_OFF -> R.string.home_wifi_off_body
             }
             Text(title, style = MaterialTheme.typography.headlineMedium, color = Dash.Text, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             Text(stringResource(body), style = MaterialTheme.typography.bodyLarge, color = Dash.Muted, textAlign = TextAlign.Center)
+            if (state == HomeState.WAITING_HOTSPOT) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.home_hotspot_waiting_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Dash.Muted,
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (state == HomeState.NEEDS_TAP) {
                 Spacer(Modifier.height(20.dp))
                 MenuHint(stringResource(R.string.menu_start_server))
@@ -233,14 +249,23 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
 private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpenNearby: () -> Unit) {
     val context = LocalContext.current
     when (state) {
-        HomeState.READY -> GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
+        HomeState.READY -> {
+            GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
+            Spacer(Modifier.height(4.dp))
+            DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
+        }
         HomeState.SEARCHING, HomeState.CONNECTING -> DashLink(stringResource(R.string.home_use_another_car), onOpenNearby)
-        HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS) DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+        HomeState.WAITING_HOTSPOT -> DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+        HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS || connection.link == CarLink.HOTSPOT) {
+            DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+        }
         HomeState.NEEDS_TAP -> AmberButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
         HomeState.NOT_FOUND -> {
             GlowButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
             Spacer(Modifier.height(4.dp))
             DashLink(stringResource(R.string.home_choose_car), onOpenNearby)
+            // Also the retry path after a hotspot attempt timed out: there is no car to search for then.
+            DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
         }
         HomeState.WIFI_OFF -> {
             AmberButton(stringResource(R.string.home_wifi_settings), { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) })
