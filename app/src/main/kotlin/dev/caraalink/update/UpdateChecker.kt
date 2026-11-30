@@ -82,10 +82,39 @@ object UpdateChecker {
         val body = get("https://api.github.com/repos/$OWNER/$REPO/releases/latest") ?: return null
         val json = JSONObject(body)
         val tag = json.getString("tag_name").removePrefix("v")
-        if (tag == BuildConfig.VERSION_NAME) return null
+        // Only newer. A build ahead of the latest release (a tester's pre-release, or a build made
+        // from a branch) would otherwise be offered an *older* download, which fails to install
+        // with INSTALL_FAILED_VERSION_DOWNGRADE and reads as a broken app.
+        if (!isNewer(tag, BuildConfig.VERSION_NAME)) return null
+        // GitHub's "latest release" can be a pre-release when it is the newest one. A beta must not
+        // be offered to someone running the stable build of the same number, and must never be the
+        // thing the app nudges people towards.
+        if (isPrerelease(tag) && !isPrerelease(BuildConfig.VERSION_NAME)) return null
         val asset = apkAsset(json)
         return UpdateInfo("Update available: v$tag", json.getString("html_url"), asset?.url, asset?.sha256)
     }
+
+    /**
+     * Dotted version numbers compared part by part, so 1.10 beats 1.9. Missing parts count as 0,
+     * and anything after a non-digit is ignored, so `1.5.0-beta1` compares as `1.5.0`.
+     *
+     * A final release is deliberately NOT treated as newer than a pre-release with the same number:
+     * GitHub's release metadata carries no versionCode, so the app cannot know whether that release
+     * would install over the beta or be refused as a downgrade.
+     */
+    internal fun isNewer(latest: String, installed: String): Boolean {
+        fun parts(v: String) = v.split('.').map { part -> part.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val a = parts(latest)
+        val b = parts(installed)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val diff = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
+            if (diff != 0) return diff > 0
+        }
+        return false
+    }
+
+    /** True for `1.4.0-beta1`: anything with a suffix after the numeric parts. */
+    internal fun isPrerelease(version: String): Boolean = version.any { !it.isDigit() && it != '.' }
 
     /** The release's first `.apk` asset: where to fetch it and the SHA-256 GitHub published for it. */
     private data class ApkAsset(val url: String, val sha256: String?)

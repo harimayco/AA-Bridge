@@ -14,6 +14,47 @@ import java.io.File
 class UpdateCheckerTest {
 
     @Test
+    fun aStrictlyNewerReleaseIsOffered() {
+        assertTrue(UpdateChecker.isNewer(latest = "1.4.6", installed = "1.4.5-beta1"))
+        assertTrue(UpdateChecker.isNewer(latest = "1.4.10", installed = "1.4.9"))
+    }
+
+    @Test
+    fun theSameVersionIsNotAnUpdate() {
+        assertFalse(UpdateChecker.isNewer(latest = "1.4.5", installed = "1.4.5"))
+    }
+
+    @Test
+    fun aBuildAheadOfTheLatestReleaseIsNeverDowngraded() {
+        // The case that matters after a rebuild onto 1.3.0: the fork's latest release is v1.4.2,
+        // but this APK is 1.4.5-beta1. Offering v1.4.2 fails to install (downgrade) and looks broken.
+        assertFalse(UpdateChecker.isNewer(latest = "1.4.2", installed = "1.4.5-beta1"))
+        assertFalse(UpdateChecker.isNewer(latest = "1.3.0", installed = "1.4.5-beta1"))
+        assertFalse(UpdateChecker.isNewer(latest = "1.9.9", installed = "1.10.0"))
+    }
+
+    @Test
+    fun partsCompareNumericallyNotAsText() {
+        assertTrue(UpdateChecker.isNewer(latest = "1.10.0", installed = "1.9.0"))
+        assertFalse(UpdateChecker.isNewer(latest = "1.9.0", installed = "1.10.0"))
+    }
+
+    @Test
+    fun missingAndSuffixedPartsCountAsZero() {
+        assertTrue(UpdateChecker.isNewer(latest = "1.5", installed = "1.4.9"))
+        assertFalse(UpdateChecker.isNewer(latest = "1.4.0", installed = "1.4"))
+        assertFalse(UpdateChecker.isNewer(latest = "1.4.0-beta1", installed = "1.4.0"))
+    }
+
+    @Test
+    fun aPrereleaseIsRecognised() {
+        assertTrue(UpdateChecker.isPrerelease("1.4.5-beta1"))
+        assertTrue(UpdateChecker.isPrerelease("1.5.0-rc2"))
+        assertFalse(UpdateChecker.isPrerelease("1.4.5"))
+        assertFalse(UpdateChecker.isPrerelease("1.4"))
+    }
+
+    @Test
     fun theDigestFieldIsReadAsAPlainHexHash() {
         val hash = "0235707830357001c242aedf0e1bd73fcab9b7977ff60405ba1f48ba6b46e34a"
 
