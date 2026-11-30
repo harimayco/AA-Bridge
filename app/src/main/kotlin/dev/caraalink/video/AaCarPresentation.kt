@@ -4,14 +4,14 @@ import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
-import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.Surface
-import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -47,6 +47,14 @@ class AaCarPresentation(
 ) : Presentation(context, display) {
 
     private var surface: Surface? = null
+    /** Set once the view exists; hides the "Starting…" text. Cleared after the first frame. */
+    private var hideStarting: (() -> Unit)? = null
+
+    /**
+     * The first decoded frame reached this view. A SurfaceView has no per-frame callback the way
+     * TextureView had `onSurfaceTextureUpdated`, so [CarDisplay] tells it from the decoder's side.
+     */
+    fun noteFirstFrame() = hideStarting?.invoke()
     private val touchLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "aa-touch")
 
     @SuppressLint("ClickableViewAccessibility")
@@ -54,7 +62,11 @@ class AaCarPresentation(
         super.onCreate(savedInstanceState)
         val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
         val area = FrameLayout(context)
-        val texture = TextureView(context)
+        // SurfaceView, not TextureView: the decoder renders straight into a separate hardware
+        // layer, so the frames are never composited through the GPU twice. On a phone that is
+        // already decoding one stream and encoding another, that copy is real work per frame --
+        // and TextureView's extra pass is also where pacing jitter shows up first.
+        val surfaceView = SurfaceView(context)
         // The handshake can take a while; say so until the first frame lands instead of showing black.
         val starting = TextView(context).apply {
             setText(dev.caraalink.R.string.car_starting)
@@ -62,20 +74,30 @@ class AaCarPresentation(
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
-        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                st.setDefaultBufferSize(videoWidth, videoHeight)
-                surface = Surface(st).also(onSurface)
+        var firstFrameSeen = false
+        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                // Pin the buffer to the video's own size, the way TextureView.setDefaultBufferSize
+                // did: the decoder then renders at AA's resolution and the compositor scales it to
+                // whatever the layout below decides, instead of the decoder chasing view resizes.
+                holder.setFixedSize(videoWidth, videoHeight)
+                surface = holder.surface.also(onSurface)
             }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {}
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
                 onSurface(null)
                 surface?.release()
                 surface = null
-                return true
             }
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                if (starting.visibility != View.GONE) starting.visibility = View.GONE
+        })
+        // A SurfaceView has no per-frame callback (TextureView had onSurfaceTextureUpdated), so the
+        // "Starting…" text stays until the decoder reports its first frame -- see noteFirstFrame.
+        hideStarting = {
+            if (!firstFrameSeen) {
+                firstFrameSeen = true
+                starting.visibility = View.GONE
             }
         }
         // Multi-touch (pinch/rotate): AA's TouchEvent.touch_location is a
@@ -84,7 +106,7 @@ class AaCarPresentation(
         // currently-down finger goes in one message, with actionIndex saying
         // which one triggered this particular down/up/move.
         var lastMoveAt = 0L
-        texture.setOnTouchListener { v, ev ->
+        surfaceView.setOnTouchListener { v, ev ->
             val action = when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 0
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> 1
@@ -132,7 +154,9 @@ class AaCarPresentation(
             true
         }
         area.clipChildren = true
-        area.addView(texture, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
+        // Starts filling the area, not at 0x0: a SurfaceView only gets a surface once it has been
+        // laid out with a real size, and the listener below is what gives it its final one.
+        area.addView(surfaceView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         area.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val aw = r - l
             val ah = b - t
@@ -157,11 +181,12 @@ class AaCarPresentation(
             }
             val w = (videoWidth * scale).toInt()
             val h = (videoHeight * scale).toInt()
-            val lp = texture.layoutParams as FrameLayout.LayoutParams
+            val lp = surfaceView.layoutParams as FrameLayout.LayoutParams
             if (lp.width != w || lp.height != h) {
                 lp.width = w
                 lp.height = h
-                texture.post { texture.layoutParams = lp }
+                lp.gravity = Gravity.CENTER
+                surfaceView.post { surfaceView.layoutParams = lp }
             }
         }
         root.addView(area, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

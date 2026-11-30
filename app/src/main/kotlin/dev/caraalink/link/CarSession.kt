@@ -55,13 +55,20 @@ class CarSession(
     @Volatile private var dataStream: MirrorStream? = null
     private var codecConfig: ByteArray? = null
     private var configSent = false
-    private val pullQueue = ArrayDeque<ByteArray>()
+    /**
+     * The newest encoded frame the car has not been given yet. One slot, not a queue.
+     *
+     * Pull mode means the car decides *when* it wants a frame, and it pulls faster than the encoder
+     * produces. A queue therefore only ever held stale frames: by the time an old one was asked for,
+     * a newer one already existed. Keeping the newest costs nothing and removes a whole frame of
+     * latency.
+     */
+    private var newestFrame: ByteArray? = null
     private var framesSent = 0L
     private var framesEncoded = 0L
     private var frameRequests = 0L
-    private var pendingRequests = 0
-    /** One outstanding starvation check at a time -- see [scheduleStarvationCheck]. */
-    private var starvationCheckPending = false
+    /** True while exactly one car request is held, waiting for the next frame or a deadline -- see [onFrameRequested]. */
+    private var requestHeld = false
     private var lastKeyFrameRequestAt = 0L
     private var waitingForKey = true
 
@@ -154,7 +161,7 @@ class CarSession(
         encoder?.release()
         encoder = null
         display.release()
-        synchronized(frameLock) { dataStream = null; pullQueue.clear() }
+        synchronized(frameLock) { dataStream = null; newestFrame = null; requestHeld = false }
     }
 
     /** Stops the probe this session started, leaving a Car Preview probe alone. */
@@ -306,7 +313,7 @@ class CarSession(
     private fun logStats() {
         val (req, sent, enc) = statsAt
         logger.log("stats 5s: requests=${frameRequests - req} sent=${framesSent - sent} encoded=${framesEncoded - enc} " +
-            "queued=${pullQueue.size} pending=$pendingRequests | ${dev.caraalink.diagnostics.PerfStats.summary()}")
+            "held=${if (requestHeld) 1 else 0} hasFrame=${newestFrame != null} | ${dev.caraalink.diagnostics.PerfStats.summary()}")
         statsAt = Triple(frameRequests, framesSent, framesEncoded)
         // The diagnostics screen reads these; before this they were fields nothing ever wrote, so it
         // showed a permanent 0 that looked like a measurement.
@@ -420,7 +427,10 @@ class CarSession(
                     val dec = dev.caraalink.aa.AaVideoDecoder(config.resolution.width, config.resolution.height)
                     dec.start(surface)
                     aaDecoder = dec
-                    myProbe?.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+                    myProbe?.attachVideoSink { ts, nal ->
+                        aaDecoder?.feed(ts, nal)
+                        if (ts > 0L) display.noteFirstAaFrame()
+                    }
                 } else {
                     // End the session for real when leaving AA, not on a restart's teardown.
                     if (display.mode != dev.caraalink.video.CarDisplay.Mode.AA &&
@@ -490,7 +500,8 @@ class CarSession(
         synchronized(frameLock) {
             codecConfig = null
             configSent = false
-            pullQueue.clear()
+            newestFrame = null
+            requestHeld = false
         }
         encoder = enc
         display.attach(enc.inputSurface, config.encodeWidth, config.encodeHeight)
@@ -533,9 +544,9 @@ class CarSession(
         synchronized(frameLock) {
             dataStream = stream
             configSent = false
+            newestFrame = null
+            requestHeld = false
             waitingForKey = true
-            pendingRequests = 0
-            pullQueue.clear()
         }
         logger.log("data stream open; encoded so far=$framesEncoded, requesting keyframe")
         ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.STREAMING) }
@@ -548,48 +559,55 @@ class CarSession(
         logger.log("data stream closed; requests=$frameRequests sent=$framesSent encoded=$framesEncoded")
     }
 
+    /**
+     * A car request means "one frame, now". Answer it immediately from whatever is newest; if the
+     * encoder has not produced anything yet, hold exactly one request until a frame lands or the
+     * frame period runs out.
+     *
+     * Deliberately *not* one held request per call: the car pulls at ~78/s while the encoder makes
+     * 30/s, so holding each one let a single slow frame then answer a burst of stale requests back
+     * to back -- which is what makes movement look like separate jerks instead of motion. Answering
+     * from the newest frame keeps the stream at the encoder's own cadence.
+     */
     override fun onFrameRequested(stream: MirrorStream) {
         frameRequests++
-        if (frameRequests <= 3 || frameRequests % 100 == 0L) logger.log("frame request #$frameRequests (queued=${pullQueue.size})")
+        if (frameRequests <= 3 || frameRequests % 100 == 0L) logger.log("frame request #$frameRequests")
         synchronized(frameLock) {
-            // CarbitLink waits up to 200 ms for the encoder instead of answering "none",
-            // so hold the request and answer when the next frame lands.
-            val next = pullQueue.poll()
-            if (next == null) {
-                if (pendingRequests < MAX_PENDING_REQUESTS) pendingRequests++
-                scheduleStarvationCheck(stream)
+            val frame = newestFrame
+            if (frame != null) {
+                newestFrame = null
+                requestHeld = false
+                sendFrameLocked(stream, frame)
                 return
             }
-            sendFrameLocked(stream, next)
+            // Nothing new. If a request is already being held, the car is not actually blocked on
+            // this one, so answer it instead of letting two collapse into one answer later.
+            if (requestHeld) {
+                stream.write(MirrorDataChannel.NO_FRAME)
+                return
+            }
+            requestHeld = true
+            scheduleRequestDeadline(stream)
         }
     }
 
     private val watchdog = android.os.Handler(android.os.Looper.getMainLooper())
 
     /**
-     * If the encoder stalls, answer with an empty frame as CarbitLink does; replaying an old one
-     * jumps the picture back.
+     * Every request is answered eventually -- the car may be blocking on it, and a request dropped
+     * silently shows up as a frozen picture. If no frame showed up in time, this sends the empty
+     * frame CarbitLink itself uses and asks for a repaint, so a still screen still gets a keyframe.
      *
-     * At most one check is ever outstanding. The car pulls frames at ~78/s while the encoder
-     * produces 30/s, so scheduling one runnable per unanswered request put ~50 posts/s on the main
-     * thread -- the same thread that composites the car's picture. That is a plausible contributor
-     * to uneven pacing, and it is pure cost: all those checks look at the same two counters.
+     * Only one deadline is ever outstanding, because only one request is ever held.
      */
-    private fun scheduleStarvationCheck(stream: MirrorStream) {
-        if (starvationCheckPending) return
-        starvationCheckPending = true
-        val sentBefore = framesSent
+    private fun scheduleRequestDeadline(stream: MirrorStream) {
         watchdog.postDelayed({
             synchronized(frameLock) {
-                starvationCheckPending = false
-                if (framesSent == sentBefore && pendingRequests > 0 && dataStream === stream) {
-                    pendingRequests--
-                    stream.write(MirrorDataChannel.NO_FRAME)
-                    // A still screen gives the encoder nothing, so a waiting car never got a keyframe.
-                    display.redraw()
-                }
-                // More requests may still be waiting; arm one more check rather than one per request.
-                if (pendingRequests > 0 && dataStream === stream) scheduleStarvationCheck(stream)
+                if (!requestHeld || dataStream !== stream) return@synchronized
+                requestHeld = false
+                stream.write(MirrorDataChannel.NO_FRAME)
+                // A still screen gives the encoder nothing, so a waiting car never got a keyframe.
+                display.redraw()
             }
         }, ENCODER_STALL_MS)
     }
@@ -631,18 +649,17 @@ class CarSession(
                 waitingForKey = false
             }
             if (pull) {
-                if (pendingRequests > 0) {
-                    pendingRequests--
+                // One slot, newest wins: an older frame the car has not asked for yet is only ever
+                // behind the one replacing it.
+                if (newestFrame != null) dev.caraalink.diagnostics.PerfStats.mirrorFramesDropped++
+                if (requestHeld) {
+                    // A request was waiting for exactly this: answer it now instead of parking it.
+                    requestHeld = false
+                    newestFrame = null
                     sendFrameLocked(stream, data)
-                    return
+                } else {
+                    newestFrame = data
                 }
-                if (pullQueue.size >= MAX_PULL_QUEUE) {
-                    // Every later P-frame references this dropped one, so hold them all until a keyframe.
-                    if (!isKey) { waitForKeyframe(); return }
-                    dev.caraalink.diagnostics.PerfStats.mirrorFramesDropped += pullQueue.size
-                    pullQueue.clear()
-                }
-                pullQueue.add(data)
                 return
             }
             if (stream.backlogAgeMs() > MAX_PUSH_LAG_MS) {
@@ -673,15 +690,8 @@ class CarSession(
     companion object {
         private const val TAG = "CarSession"
         private const val APPSTATUS_BACKGROUND = 0x20030
-        private const val MAX_PULL_QUEUE = 2
         /** The encoder's rate in pull mode when nothing caps it: what a 30 fps AA frame implies. */
         private const val PULL_MODE_FPS = 30
-        /**
-         * How many car requests may be held waiting for the encoder. The car pulls far faster than
-         * 30 fps, and holding every request let one slow frame answer a burst of stale ones all at
-         * once -- the picture then lurches. Past this, extra requests wait for the next frame.
-         */
-        private const val MAX_PENDING_REQUESTS = 2
         /**
          * Shortest gap between keyframe requests while waiting to recover. One per 400 ms is still
          * far more often than the encoder's own 2 s GOP, so recovery stays prompt without the

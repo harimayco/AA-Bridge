@@ -87,6 +87,7 @@ class CarDisplay(
     private fun showCurrent() {
         val display = carDisplay?.display ?: return
         presentation?.dismiss()
+        aaPresentationView = null
         presentation = try {
             when {
                 mode == Mode.AA && aaVideoSize != null -> aaPresentation(display)
@@ -108,8 +109,13 @@ class CarDisplay(
             context, display, w, h, wm, hm,
             onSurface = { s -> aaOnSurface?.invoke(s) },
             onTouch = { pointers, actionIndex, action -> aaOnTouch?.invoke(pointers, actionIndex, action) },
-        )
+        ).also { aaPresentationView = it }
     }
+
+    private var aaPresentationView: AaCarPresentation? = null
+
+    /** The first decoded AA frame reached the car screen; the "Starting…" overlay can go. */
+    fun noteFirstAaFrame() = main.post { aaPresentationView?.noteFirstFrame() }
 
     /** Car touch in car-display pixels, delivered to whatever is on screen. */
     fun touch(action: Int, x: Float, y: Float) = main.post {
