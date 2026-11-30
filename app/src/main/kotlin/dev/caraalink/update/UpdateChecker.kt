@@ -25,11 +25,15 @@ import java.net.URL
 /**
  * Checks GitHub's latest tagged Release for something newer than this install,
  * downloads its APK asset and hands it to the system installer.
+ *
+ * The repository is a build-time value (see `UPDATE_OWNER`/`UPDATE_REPO` in app/build.gradle.kts),
+ * not a constant: an APK built from a fork follows that fork's releases, and moving the project does
+ * not require re-releasing an APK just to point it somewhere else.
  */
 object UpdateChecker {
 
-    private const val OWNER = "alimorgaan"
-    private const val REPO = "AA-Bridge"
+    private val OWNER = BuildConfig.UPDATE_OWNER
+    private val REPO = BuildConfig.UPDATE_REPO
     private const val CHANNEL_ID = "app_updates"
     private const val NOTIFICATION_ID = 4
 

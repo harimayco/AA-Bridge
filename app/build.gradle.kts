@@ -40,11 +40,21 @@ val versionCodeOverride = providers.gradleProperty("versionCode").orNull?.toIntO
 val versionNameOverride = providers.gradleProperty("versionName").orNull
 
 /**
+ * Where the in-app update check looks for releases.
+ *
+ * Build-time values, not constants, so moving the project to another repository does not need a new
+ * APK: CI passes `-PupdateOwner=… -PupdateRepo=…`, or a fork's own workflow does. The default is
+ * this repository, because that is where the APKs are published from.
+ */
+val updateOwner: String = providers.gradleProperty("updateOwner").orNull?.takeIf { it.isNotBlank() } ?: "harimayco"
+val updateRepo: String = providers.gradleProperty("updateRepo").orNull?.takeIf { it.isNotBlank() } ?: "AA-Bridge"
+
+/**
  * Stamped into BuildConfig and into the release tag, so both come from one place.
  * Bump the fallback here when cutting a release by hand.
  */
-val appVersionCode: Int = versionCodeOverride ?: 9
-val appVersionName: String = versionNameOverride ?: "1.4.1-beta1"
+val appVersionCode: Int = versionCodeOverride ?: 10
+val appVersionName: String = versionNameOverride ?: "1.4.1"
 
 /** Short commit this build was made from, written to the diagnostic log. */
 fun gitSha(): String = runCatching {
@@ -62,6 +72,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
+        buildConfigField("String", "UPDATE_OWNER", "\"$updateOwner\"")
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     buildFeatures {
