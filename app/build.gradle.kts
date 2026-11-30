@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -8,6 +9,30 @@ plugins {
 /** Release signing comes from the gitignored keystore.properties. Without it, release builds come out unsigned. */
 val releaseKeys = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
     Properties().apply { file.inputStream().use { load(it) } }
+}
+
+/**
+ * CI hands the values over as secrets, and a secret copied with a trailing newline is still a
+ * "valid" string that fails much later with a confusing keytool error. Trim, then treat empty as
+ * absent so a half-configured key falls back to an unsigned build instead of a broken one.
+ */
+fun ciEnv(name: String): String? = System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
+ * The same release key, handed to CI base64-encoded.
+ *
+ * It has to be *this* key: Android refuses to install a release APK over an existing one signed by
+ * a different certificate (INSTALL_FAILED_UPDATE_INCOMPATIBLE), so a CI-only key would break every
+ * update for everyone. When the secret isn't configured the release build still runs -- it just
+ * comes out unsigned, which still proves the release variant compiles.
+ */
+val ciKeystore: File? = ciEnv("AABRIDGE_KEYSTORE_BASE64")?.let { encoded ->
+    File(rootProject.layout.buildDirectory.get().asFile, "ci-release.keystore").apply {
+        if (!isFile || length() == 0L) {
+            parentFile?.mkdirs()
+            writeBytes(Base64.getMimeDecoder().decode(encoded))
+        }
+    }
 }
 
 /** Short commit this build was made from, written to the diagnostic log. */
@@ -73,6 +98,12 @@ android {
             storePassword = releaseKeys.getProperty("storePassword")
             keyAlias = releaseKeys.getProperty("keyAlias")
             keyPassword = releaseKeys.getProperty("keyPassword")
+        } else if (ciKeystore != null) create("release") {
+            // Same key, from the CI secrets instead of the local properties file.
+            storeFile = ciKeystore
+            storePassword = ciEnv("AABRIDGE_KEYSTORE_PASSWORD")
+            keyAlias = ciEnv("AABRIDGE_KEY_ALIAS")
+            keyPassword = ciEnv("AABRIDGE_KEY_PASSWORD")
         }
     }
 
