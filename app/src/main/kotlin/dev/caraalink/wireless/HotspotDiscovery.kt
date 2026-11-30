@@ -150,7 +150,7 @@ object HotspotDiscovery {
                 }
             }
             val answers = pool.invokeAll(tasks, SCAN_BUDGET_MS, TimeUnit.MILLISECONDS)
-                .mapNotNull { it.getOrNull() }
+                .mapNotNull { future -> runCatching { future.get() }.getOrNull() }
             val elapsed = System.currentTimeMillis() - started
             log(
                 "hotspot sweep ${network.iface}/${network.host}: ${hosts.size} hosts, " +
