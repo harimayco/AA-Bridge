@@ -15,6 +15,23 @@ fun gitSha(): String = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short=10", "HEAD") }.standardOutput.asText.get().trim()
 }.getOrDefault("unknown")
 
+/**
+ * Version stamped into BuildConfig and into the release tag, so both come from one place.
+ * `-PversionCode=…` / `-PversionName=…` let CI stamp a release without editing this file.
+ */
+val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 15
+val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "1.4.5-beta1"
+
+/**
+ * Where the in-app update check looks for releases.
+ *
+ * Build-time values, not constants, so moving the project to another repository does not need a new
+ * APK: CI passes `-PupdateOwner=… -PupdateRepo=…`, or a fork's own workflow does. The default is
+ * this repository, because that is where the APKs are published from.
+ */
+val updateOwner: String = providers.gradleProperty("updateOwner").orNull?.takeIf { it.isNotBlank() } ?: "harimayco"
+val updateRepo: String = providers.gradleProperty("updateRepo").orNull?.takeIf { it.isNotBlank() } ?: "AA-Bridge"
+
 android {
     namespace = "dev.caraalink"
     compileSdk = 34
@@ -23,9 +40,11 @@ android {
         applicationId = "io.github.alimorgaan.aabridge"
         minSdk = 29
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.3.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
+        buildConfigField("String", "UPDATE_OWNER", "\"$updateOwner\"")
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     buildFeatures {
@@ -72,6 +91,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+/** `./gradlew -q :app:printVersion` -- release.yml reads the version and code from here, one source. */
+tasks.register("printVersion") {
+    doLast { println("$appVersionName $appVersionCode") }
 }
 
 dependencies {
