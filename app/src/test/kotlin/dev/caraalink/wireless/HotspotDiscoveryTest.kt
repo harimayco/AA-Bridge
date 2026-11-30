@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * The hotspot path cannot be fully tested without a car, but its bounded, pure parts can: which
- * hosts get swept, and which failures are reported as "nothing answered" versus "asked, waiting".
+ * hosts get swept, and which port the hello is sent to.
  */
 class HotspotDiscoveryTest {
 
@@ -68,13 +68,32 @@ class HotspotDiscoveryTest {
         val target = HotspotDiscovery.findAndGreet(
             log = { lines += it },
             // The sweep would take 20s; reaching it here means mDNS was ignored.
-            mdnsLookup = { "192.168.43.99" },
+            mdnsLookup = { HotspotDiscovery.CarEndpoint("192.168.43.99", 10930) },
             networks = listOf(HotspotDiscovery.LocalNetwork("wlan1", v4("192.168.43.1"))),
             cancelled = { false },
         )
 
-        assertEquals("192.168.43.99", target)
+        assertEquals("192.168.43.99", target?.host)
         assertTrue("mDNS hit is logged", lines.any { it.contains("mDNS found the car") })
+    }
+
+    @Test
+    fun theHelloGoesToThePortTheCarAdvertised() {
+        // A logged CarbitLink head unit advertised 10931, not CarHello.PORT (10930). Sending to the
+        // default there looked exactly like a car refusing to connect.
+        val lines = mutableListOf<String>()
+        val target = HotspotDiscovery.findAndGreet(
+            log = { lines += it },
+            mdnsLookup = { HotspotDiscovery.CarEndpoint("10.240.124.149", 10931) },
+            networks = listOf(HotspotDiscovery.LocalNetwork("ap0", v4("10.240.124.138"))),
+            cancelled = { false },
+        )
+
+        assertEquals(10931, target?.port)
+        assertTrue(
+            "the hello must name the advertised port: $lines",
+            lines.any { it.contains("hello to 10.240.124.149:10931") },
+        )
     }
 
     @Test
@@ -87,6 +106,13 @@ class HotspotDiscoveryTest {
         )
 
         assertNull(target)
+    }
+
+    @Test
+    fun theSweepProbesTheAdvertisedPortFirst() {
+        // 10931 before the documented 10930: the real head unit answered on the former.
+        assertEquals(10931, HotspotDiscovery.HELLO_PORTS.first())
+        assertTrue(HotspotDiscovery.HELLO_PORTS.contains(CarHello.PORT))
     }
 
     @Test

@@ -424,9 +424,17 @@ class UsbLinkForegroundService : Service() {
                 if (stopping || wirelessStreamed || discoveryAttempt != generation) return@post
                 val address = HotspotDiscovery.hotspotAddress()
                 if (target != null) {
-                    // Not remembered across drives: a hotspot hands out a fresh DHCP lease every time.
-                    wirelessLog.log("hotspot: asked $target to connect back (${elapsed}ms), waiting for it to dial in")
-                    ConnectionStateHolder.update { it.copy(hotspotStatus = HotspotStatus.GREETED, hotspotPeer = target) }
+                    wirelessLog.log("hotspot: found ${target.host}:${target.port} (${elapsed}ms)")
+                    ConnectionStateHolder.update {
+                        it.copy(hotspotStatus = HotspotStatus.GREETED, hotspotPeer = target.host)
+                    }
+                    // Keep asking: a head unit that has just shown its phone-link page may take a
+                    // moment before it will act on the hello.
+                    if (attempt < MAX_HOTSPOT_DISCOVERY_ATTEMPTS) {
+                        val delay = HOTSPOT_DISCOVERY_RETRY_MS * attempt
+                        wirelessLog.log("hotspot: asking again in ${delay}ms (attempt ${attempt + 1}/$MAX_HOTSPOT_DISCOVERY_ATTEMPTS)")
+                        handler.postDelayed({ armHotspotDiscovery(attempt + 1) }, delay)
+                    }
                     return@post
                 }
                 ConnectionStateHolder.update {
@@ -788,9 +796,9 @@ class UsbLinkForegroundService : Service() {
         private const val HELLO_WAIT_MS = 3_000L
         /** Long enough to open the car's phone-link page and join the hotspot by hand. */
         private const val HOTSPOT_TIMEOUT_MS = 120_000L
-        /** mDNS plus a /24 sweep takes seconds; three passes cover a car that was still booting. */
-        private const val MAX_HOTSPOT_DISCOVERY_ATTEMPTS = 3
-        private const val HOTSPOT_DISCOVERY_RETRY_MS = 8_000L
+        /** mDNS plus a /24 sweep takes seconds; several passes cover a car that was still booting. */
+        private const val MAX_HOTSPOT_DISCOVERY_ATTEMPTS = 6
+        private const val HOTSPOT_DISCOVERY_RETRY_MS = 6_000L
 
         const val ACTION_START_SNIFFER = "dev.caraalink.service.action.START_SNIFFER"
         const val ACTION_START_ADB_PROBE = "dev.caraalink.service.action.START_ADB_PROBE"

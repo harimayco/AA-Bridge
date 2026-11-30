@@ -35,11 +35,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object HotspotDiscovery {
 
-    /** CarbitLink's "respond and connect back" port, and the one a phone-link client listens on. */
-    const val HELLO_PORT = CarHello.PORT
-
-    /** The PXC control port: a head unit that runs the server side has this open too. */
-    const val PXC_PORT = 10922
+    /**
+     * Ports a phone-link client may be listening on for the hello.
+     *
+     * 10931 is first because a logged CarbitLink head unit advertised exactly that in its
+     * `_EasyConn._tcp` record; 10930 is [CarHello.PORT], the documented default. 10922 is the PXC
+     * control port, which a head unit running the server side has open. mDNS normally settles the
+     * question, so the sweep only has to guess when mDNS says nothing.
+     */
+    val HELLO_PORTS = listOf(10931, CarHello.PORT, 10922)
 
     /** Short on purpose: on a local /24 an open port answers in single-digit milliseconds. */
     const val CONNECT_TIMEOUT_MS = 350
@@ -96,7 +100,7 @@ object HotspotDiscovery {
      * port it answered on. Bounded: 254 hosts, two ports, [CONNECT_TIMEOUT_MS] each,
      * [SCAN_THREADS] at a time.
      */
-    fun sweep(network: LocalNetwork, log: (String) -> Unit): Pair<String, Int>? {
+    fun sweep(network: LocalNetwork, log: (String) -> Unit): CarEndpoint? {
         val started = System.currentTimeMillis()
         val hosts = hostsToScan(network.address)
         val pool = Executors.newFixedThreadPool(SCAN_THREADS) { r ->
@@ -104,13 +108,8 @@ object HotspotDiscovery {
         }
         try {
             val tasks = hosts.map { host ->
-                Callable {
-                    // The hello port first: an answer there means the car is waiting to be asked.
-                    when {
-                        isOpen(host, HELLO_PORT) -> host to HELLO_PORT
-                        isOpen(host, PXC_PORT) -> host to PXC_PORT
-                        else -> null
-                    }
+                Callable<CarEndpoint?> {
+                    HELLO_PORTS.firstOrNull { port -> isOpen(host, port) }?.let { CarEndpoint(host, it) }
                 }
             }
             val answers = pool.invokeAll(tasks, SCAN_BUDGET_MS, TimeUnit.MILLISECONDS)
@@ -119,7 +118,7 @@ object HotspotDiscovery {
             log(
                 "hotspot sweep ${network.iface}/${network.host}: ${hosts.size} hosts, " +
                     "${answers.size} answered in ${elapsed}ms" +
-                    if (answers.isEmpty()) " (nothing on $HELLO_PORT/$PXC_PORT)" else "",
+                    if (answers.isEmpty()) " (nothing on ${HELLO_PORTS.joinToString("/")})" else "",
             )
             return answers.firstOrNull()
         } catch (e: InterruptedException) {
@@ -130,17 +129,20 @@ object HotspotDiscovery {
         }
     }
 
+    /** Where a car was found: its address, and the port it actually listens on. */
+    data class CarEndpoint(val host: String, val port: Int)
+
     /**
      * Full sequence for a hotspot session: mDNS, then the sweep, then CarbitLink's hello.
-     * [cancelled] aborts once the session stopped. Returns the car's address once it has been
+     * [cancelled] aborts once the session stopped. Returns the car's endpoint once it has been
      * asked to connect back, or null.
      */
     fun findAndGreet(
         log: (String) -> Unit,
-        mdnsLookup: (timeoutMs: Long) -> String?,
+        mdnsLookup: (timeoutMs: Long) -> CarEndpoint?,
         networks: List<LocalNetwork> = localNetworks(),
         cancelled: () -> Boolean = { false },
-    ): String? {
+    ): CarEndpoint? {
         if (networks.isEmpty()) {
             log("hotspot: no private IPv4 interface -- is the hotspot actually on?")
             return null
@@ -148,11 +150,11 @@ object HotspotDiscovery {
         networks.forEach { log("hotspot: local ${it.iface} ${it.host}") }
 
         var target = if (cancelled()) null else mdnsLookup(MDNS_TIMEOUT_MS)
-        if (target != null) log("hotspot: mDNS found the car at $target")
+        target?.let { log("hotspot: mDNS found the car at ${it.host}:${it.port}") }
 
         if (target == null && !cancelled()) {
             for (network in networks) {
-                target = sweep(network, log)?.first ?: continue
+                target = sweep(network, log) ?: continue
                 break
             }
         }
@@ -164,26 +166,38 @@ object HotspotDiscovery {
         return target
     }
 
-    /** Sends the "connect back to me" hello; the car then dials the ports the session listens on. */
-    fun greet(car: String, local: Inet4Address?, log: (String) -> Unit, cancelled: () -> Boolean = { false }): Boolean {
-        val answered = CarHello.send(car, local, CarHello.CARBITLINK_PACKAGE, cancelled = cancelled)
-        log("hotspot: hello to $car answered=$answered")
+    /**
+     * Sends the "connect back to me" hello on the port the car advertised. That port is not always
+     * [CarHello.PORT]: a logged drive answered on `10931`, and sending to the default there looked
+     * exactly like a car refusing to connect.
+     */
+    fun greet(target: CarEndpoint, local: Inet4Address?, log: (String) -> Unit, cancelled: () -> Boolean = { false }): Boolean {
+        if (cancelled()) return false
+        val reply = CarHello.probe(target.host, local, CarHello.CARBITLINK_PACKAGE, port = target.port)
+        val answered = reply == CarHello.ANSWER
+        val what = when (reply) {
+            null -> "no connection"
+            CarHello.NO_REPLY -> "connected, no reply"
+            else -> "reply=0x%08X".format(reply)
+        }
+        log("hotspot: hello to ${target.host}:${target.port} -> $what")
         return answered
     }
 
     /**
      * Blocks up to [timeoutMs] looking for CarbitLink's `_EasyConn._tcp` advertisement, which is
-     * how its own Wi-Fi transport finds the other side. Returns the first resolved address, or
-     * null. Never throws: NSD is unreliable on some OEM ROMs, and this is only a shortcut.
+     * how its own Wi-Fi transport finds the other side. Returns the resolved endpoint -- address
+     * *and* the port the car chose, which is not always [CarHello.PORT] -- or null. Never throws: NSD
+     * is unreliable on some OEM ROMs, and this is only a shortcut.
      */
-    fun mdnsLookup(context: Context, timeoutMs: Long, log: (String) -> Unit): String? {
+    fun mdnsLookup(context: Context, timeoutMs: Long, log: (String) -> Unit): CarEndpoint? {
         val nsd = context.getSystemService(NsdManager::class.java) ?: return null
         val found = CountDownLatch(1)
         val reported = AtomicBoolean(false)
-        var host: String? = null
+        var target: CarEndpoint? = null
 
-        fun finish(value: String?) = if (reported.compareAndSet(false, true)) {
-            host = value
+        fun finish(value: CarEndpoint?) = if (reported.compareAndSet(false, true)) {
+            target = value
             found.countDown()
         } else Unit
 
@@ -202,7 +216,9 @@ object HotspotDiscovery {
                     override fun onServiceResolved(service: NsdServiceInfo) {
                         val address = service.host?.hostAddress ?: return
                         log("mDNS: '${service.serviceName}' at $address:${service.port}")
-                        finish(address)
+                        // The advertised port is the one the car actually listens on; 10930 is only
+                        // the documented default and a real head unit answered on 10931.
+                        finish(CarEndpoint(address, service.port))
                     }
                 })
             }
@@ -214,8 +230,8 @@ object HotspotDiscovery {
         }
         runCatching { found.await(timeoutMs, TimeUnit.MILLISECONDS) }
         runCatching { nsd.stopServiceDiscovery(listener) }
-        if (host == null) log("mDNS: no $SERVICE_TYPE within ${timeoutMs}ms")
-        return host
+        if (target == null) log("mDNS: no $SERVICE_TYPE within ${timeoutMs}ms")
+        return target
     }
 
     private const val SERVICE_TYPE = "_EasyConn._tcp."
