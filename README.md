@@ -36,7 +36,7 @@ The app runs on your phone. It starts a local Android Auto session and sends it 
 
 ## Download
 
-Download [AA-Bridge.apk](https://github.com/harimayco/AA-Bridge/releases/latest/download/AA-Bridge.apk), the latest release. Android asks once to allow installs from your browser or chat app. The app checks for updates by itself.
+Download [AA-Bridge.apk](https://github.com/harimayco/AA-Bridge/releases/latest/download/AA-Bridge.apk), the latest release. Android asks once to allow installs from your browser or chat app. The app checks for updates by itself, and checks the downloaded file against the SHA-256 GitHub publishes for it before the installer runs.
 
 ## Setup
 

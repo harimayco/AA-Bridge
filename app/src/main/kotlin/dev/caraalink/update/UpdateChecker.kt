@@ -38,7 +38,13 @@ object UpdateChecker {
     private const val NOTIFICATION_ID = 4
 
     /** [apkUrl] is null if the release has no `.apk` asset attached (nothing to auto-download). */
-    private data class UpdateInfo(val title: String, val htmlUrl: String, val apkUrl: String?)
+    private data class UpdateInfo(
+        val title: String,
+        val htmlUrl: String,
+        val apkUrl: String?,
+        /** Hex SHA-256 GitHub published for that asset, or null if it published none. */
+        val apkSha256: String? = null,
+    )
 
     private fun logger(context: Context) = DiagnosticLogger(context, "update-checker")
 
@@ -82,7 +88,13 @@ object UpdateChecker {
         // be offered to someone running the stable build of the same number, and must never be
         // the thing the app nudges people towards.
         if (isPrerelease(tag) && !isPrerelease(BuildConfig.VERSION_NAME)) return null
-        return UpdateInfo("Update available: v$tag", json.getString("html_url"), apkAssetUrl(json))
+        val asset = apkAsset(json)
+        return UpdateInfo(
+            "Update available: v$tag",
+            json.getString("html_url"),
+            asset?.url,
+            asset?.sha256,
+        )
     }
 
     /**
@@ -109,15 +121,66 @@ object UpdateChecker {
     /** True for `1.4.0-beta1`: anything with a suffix after the numeric parts. */
     internal fun isPrerelease(version: String): Boolean = version.any { !it.isDigit() && it != '.' }
 
-    /** First `.apk` asset's direct download URL, or null if the release has none attached. */
-    private fun apkAssetUrl(release: JSONObject): String? {
+    /** The release's first `.apk` asset: where to fetch it and the SHA-256 GitHub published for it. */
+    private data class ApkAsset(val url: String, val sha256: String?)
+
+    /**
+     * First `.apk` asset, or null if the release has none attached. [ApkAsset.sha256] is null when
+     * GitHub published no `digest` for it -- older releases predate that field, so a missing hash
+     * means "unverified", not "do not install".
+     */
+    private fun apkAsset(release: JSONObject): ApkAsset? {
         val assets = release.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
-            if (asset.getString("name").endsWith(".apk")) return asset.getString("browser_download_url")
+            if (!asset.getString("name").endsWith(".apk")) continue
+            return ApkAsset(asset.getString("browser_download_url"), sha256FromDigest(asset.optString("digest")))
         }
         return null
     }
+
+    /**
+     * Pulls the hex hash out of GitHub's `digest` field, which is written `sha256:<64 hex>`. Anything
+     * else -- no field, another algorithm, a short or non-hex value -- reads as "no digest published",
+     * so a change in that field's format upstream weakens the check to the old behaviour instead of
+     * blocking every update.
+     */
+    internal fun sha256FromDigest(digest: String?): String? {
+        val text = digest?.trim()?.lowercase() ?: return null
+        if (!text.startsWith("sha256:")) return null
+        val hex = text.removePrefix("sha256:")
+        return hex.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+    }
+
+    /**
+     * True when [file] hashes to [expectedSha256]. The download comes from GitHub over TLS and the
+     * assumed hash from the same API response, so this is not a defence against a compromised
+     * repository -- it catches what actually goes wrong in the field: a truncated or mangled file
+     * from a flaky connection, which would otherwise reach the installer as "app not installed".
+     */
+    internal fun matchesSha256(file: File, expectedSha256: String): Boolean = runCatching {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        hex(digest.digest()) == expectedSha256.lowercase()
+    }.getOrDefault(false)
+
+    private fun hex(bytes: ByteArray): String {
+        val out = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val value = b.toInt() and 0xff
+            out.append(HEX[value shr 4]).append(HEX[value and 0x0f])
+        }
+        return out.toString()
+    }
+
+    private const val HEX = "0123456789abcdef"
 
     /** null on a 404 (nothing there to compare against); throws on any other non-2xx. */
     private fun get(url: String): String? {
@@ -157,7 +220,11 @@ object UpdateChecker {
                 if (info.apkUrl != null) "Download and install now?" else "No APK attached to this release -- opening its GitHub page instead.",
             )
             .setPositiveButton("Download") { _, _ ->
-                if (info.apkUrl != null) downloadAndInstall(context, info.apkUrl, info.title) else openPage(context, info.htmlUrl)
+                if (info.apkUrl != null) {
+                    downloadAndInstall(context, info.apkUrl, info.title, info.apkSha256)
+                } else {
+                    openPage(context, info.htmlUrl)
+                }
             }
             .setNegativeButton("Later", null)
             .show()
@@ -167,15 +234,12 @@ object UpdateChecker {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     /**
-     * Downloads [apkUrl] via DownloadManager (so it survives the dialog
-     * closing and shows its own progress notification), then on completion
-     * either launches the system package installer directly (if this app
-     * already has the "install unknown apps" grant) or sends the user to
-     * the one-time system settings screen to grant it -- can't be skipped,
-     * Android gates this at the OS level regardless of what permission this
-     * app declares.
+     * Downloads [apkUrl] via DownloadManager (so it survives the dialog closing and shows its own
+     * progress notification), then verifies the finished file's SHA-256 when the release published
+     * one, before handing it to the installer. Android itself asks for the "install unknown apps"
+     * grant the first time; that gate is the OS's, not something this app can skip.
      */
-    private fun downloadAndInstall(context: Context, apkUrl: String, title: String) {
+    private fun downloadAndInstall(context: Context, apkUrl: String, title: String, expectedSha256: String?) {
         val dir = File(context.getExternalFilesDir(null), "updates").apply { mkdirs() }
         val dest = File(dir, "update.apk")
         dest.delete()
@@ -190,15 +254,25 @@ object UpdateChecker {
             override fun onReceive(ctx: Context, intent: Intent) {
                 if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return
                 context.unregisterReceiver(this)
-                if (!dest.exists()) {
-                    toast(context, "Update download failed")
-                    return
-                }
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest)
-                val install = Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                context.startActivity(install)
+                // Hashing a few megabytes does not belong on the main thread, which is where a
+                // broadcast lands.
+                Thread({
+                    val problem = when {
+                        !dest.exists() -> "Update download failed"
+                        expectedSha256 == null -> null
+                        !matchesSha256(dest, expectedSha256) -> "Update download was damaged -- try again"
+                        else -> null
+                    }
+                    if (problem != null) dest.delete()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (problem != null) {
+                            toast(context, problem)
+                            logger(context).log("update APK rejected: $problem")
+                            return@post
+                        }
+                        install(context, dest)
+                    }
+                }, "UpdateVerify").start()
             }
         }
         // Context.registerReceiver's 3-arg (flags) overload only exists on API
@@ -209,7 +283,21 @@ object UpdateChecker {
             context, receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
             androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
         )
-        logger(context).log("downloading update APK from $apkUrl")
+        logger(context).log(
+            "downloading update APK from $apkUrl (sha256 " + (expectedSha256 ?: "not published") + ")",
+        )
+    }
+
+    /**
+     * Hands the finished file to the system installer. Android asks the user to allow installs from
+     * this app the first time; that gate is the OS's, not something this app can skip.
+     */
+    private fun install(context: Context, apk: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+        val install = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(install)
     }
 
     private fun notify(context: Context, info: UpdateInfo) {
