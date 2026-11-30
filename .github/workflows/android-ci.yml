@@ -13,7 +13,7 @@ run-name: >-
 
 on:
   push:
-    branches: [develop, rebuild/1.4.5-beta1]
+    branches: [develop]
   pull_request:
 
 permissions:
