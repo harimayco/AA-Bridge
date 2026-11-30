@@ -31,6 +31,19 @@
         <item>60</item>
     </string-array>
 
+    <string-array name="stream_preset_entries">
+        <item>Off (send what the car asks for)</item>
+        <item>Light (1600x900, 30 fps, 3 Mbps)</item>
+        <item>Medium (1280x720, 30 fps, 2.5 Mbps)</item>
+        <item>Strong (960x540, 24 fps, 1.5 Mbps)</item>
+    </string-array>
+    <string-array name="stream_preset_values">
+        <item>off</item>
+        <item>light</item>
+        <item>medium</item>
+        <item>strong</item>
+    </string-array>
+
     <string-array name="sample_rate_entries">
         <item>44.1 kHz</item>
         <item>48 kHz</item>

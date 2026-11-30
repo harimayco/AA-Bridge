@@ -26,6 +26,7 @@ object CarProfiles {
         "video_dpi_manual",
         "aa_fill_mode",
         "aa_audio_route",
+        "video_stream_preset",
     )
 
     private fun store(context: Context) = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)

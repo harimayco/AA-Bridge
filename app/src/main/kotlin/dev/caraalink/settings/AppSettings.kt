@@ -163,12 +163,25 @@ object AppSettings {
         prefs(context).getBoolean("video_downscale_720p", true)
 
     /**
-     * Send the car a smaller, cheaper stream no matter what it asks for: at most 1280x720,
-     * 30 fps and 2.5 Mbps. For head units whose decoder cannot keep up with CarbitLink's own
-     * 1920x720 @ 4 Mbps request; the picture is softer, but it stops stuttering.
+     * How hard to squeeze the stream before the car sees it. Off, or one of three caps.
+     *
+     * The old setting was a single on/off switch. On a head unit that is merely behind rather than
+     * overloaded, the one cap it offered (1280x720 at 2.5 Mbps) is too tight: the picture is soft
+     * *and* still paced unevenly. A middle setting is what actually gets found by hand.
      */
-    fun lightStream(context: Context): Boolean =
-        prefs(context).getBoolean("video_light_stream", false)
+    enum class StreamPreset { OFF, LIGHT, MEDIUM, STRONG }
+
+    /**
+     * The chosen cap, in the same order as [StreamPreset]. Read per video request, so changing it
+     * applies on the car's next CONFIG_CAPTURE without a reconnect.
+     */
+    fun streamPreset(context: Context): StreamPreset = when (prefs(context).getString("video_stream_preset", "off")) {
+        "light" -> StreamPreset.LIGHT
+        "medium" -> StreamPreset.MEDIUM
+        "strong" -> StreamPreset.STRONG
+        // An install from before the tiers existed: honour the old switch it had.
+        else -> if (prefs(context).getBoolean("video_light_stream", false)) StreamPreset.MEDIUM else StreamPreset.OFF
+    }
 
     /** Moves every install once onto 720p at 30 fps, which tested much faster than 1080p at 60. */
     fun applyFastVideoDefaults(context: Context) {

@@ -36,6 +36,7 @@ class CarSession(
     private var transport: CarTransport? = null
     private var config: CaptureConfig? = null
     private var lastBitRate: Int = -1
+    private var lastFps: Int = -1
     private var encoder: CarVideoEncoder? = null
     private var pxc: PxcChannel? = null
     private val features = CarFeatures(context)
@@ -59,6 +60,9 @@ class CarSession(
     private var framesEncoded = 0L
     private var frameRequests = 0L
     private var pendingRequests = 0
+    /** One outstanding starvation check at a time -- see [scheduleStarvationCheck]. */
+    private var starvationCheckPending = false
+    private var lastKeyFrameRequestAt = 0L
     private var waitingForKey = true
 
     fun start(): Boolean {
@@ -102,16 +106,19 @@ class CarSession(
     }
 
     /**
-     * Settings > Video > Lighter stream, plus whatever the phone's thermal state demands. Read per
-     * request, not once, so toggling it -- or the phone getting hot -- rebuilds the encoder on the
-     * car's next `CONFIG_CAPTURE` instead of needing a reconnect.
+     * Settings > Video > stream preset, plus whatever the phone's thermal state demands. Read per
+     * request, not once, so changing the tier -- or the phone getting hot -- rebuilds the encoder on
+     * the car's next `CONFIG_CAPTURE` instead of needing a reconnect.
      */
-    fun streamLimits(): StreamLimits? {
+    fun streamLimits(): StreamLimits? = streamLimits(log = true)
+
+    /** [log] false when this is only being re-read to compare against what the encoder already has. */
+    private fun streamLimits(log: Boolean): StreamLimits? {
         val thermal = thermalStatus()
         val thermalCap = ThermalPolicy.limitsFor(thermal)
-        if (thermalCap != null) logger.log("thermal status $thermal -- capping the stream")
-        val presetCap = if (dev.caraalink.settings.AppSettings.lightStream(context)) StreamLimits() else null
-        return tightest(presetCap, thermalCap)
+        if (log && thermalCap != null) logger.log("thermal status $thermal -- capping the stream")
+        val preset = dev.caraalink.settings.AppSettings.streamPreset(context)
+        return tightest(dev.caraalink.link.limitsFor(preset), thermalCap)
     }
 
     /** 0 on anything before Android 10, which is the only version without thermal status. */
@@ -437,9 +444,15 @@ class CarSession(
         val previous = this.config
         this.config = config
         CarScreenInfo.update(config.width, config.height)
-        val fps = if (config.wantFps > 0) config.wantFps else 30
+        val fps = if (config.wantFps > 0) config.wantFps else {
+            // Pull mode carries no rate of its own -- the car pulls whenever it likes -- so the
+            // encoder's rate has to come from somewhere else. It used to be a hard 30, so neither
+            // the thermal cap's frame-rate limit nor the Strong tier's ever reached the encoder on
+            // the head units this app actually meets (every real capture is pull mode).
+            minOf(PULL_MODE_FPS, streamLimits(log = false)?.maxFps ?: PULL_MODE_FPS)
+        }
         // The car's own request, as CarbitLink sends it; the setting only covers a car that asks for
-        // none. "Lighter stream" caps it first -- see MirrorControlChannel's clamp.
+        // none. The Settings > Video stream cap applies first -- see MirrorControlChannel's clamp.
         val bitRate = if (config.bitRate > 0) config.bitRate else dev.caraalink.settings.AppSettings.videoBitrateKbps(context) * 1000
         // The dongle re-sends this CONFIG_CAPTURE control message on its own
         // periodically -- not just on an actual resolution/orientation change
@@ -451,11 +464,21 @@ class CarSession(
         // glitch/artifacting the owner reported -- and happened right before
         // that AA session died outright. Skip the rebuild when nothing the
         // encoder actually cares about changed.
-        if (encoder != null && previous == config && bitRate == lastBitRate) {
+        if (encoder != null && previous == config && bitRate == lastBitRate && fps == lastFps) {
             logger.log("CONFIG_CAPTURE repeated with no change -- not rebuilding encoder")
             return
         }
         lastBitRate = bitRate
+        lastFps = fps
+        // One line that answers "why is it stuttering" without guessing: what the car asked for,
+        // what we actually send, and the rate the AA session was configured for. A 60 fps AA session
+        // behind a 30 fps stream cap is pure waste -- decode and encode cost double, and half the
+        // frames are then thrown away.
+        logger.log(
+            "video: car asked ${config.width}x${config.height} @ " + (if (config.wantFps > 0) "${config.wantFps}fps" else "pull") +
+                ", sending ${config.encodeWidth}x${config.encodeHeight} ${fps}fps ${bitRate}bps" +
+                " (AA configured at ${dev.caraalink.settings.AppSettings.frameRate(context)}fps)",
+        )
         encoder?.release()
         val enc = CarVideoEncoder(config.encodeWidth, config.encodeHeight, fps, bitRate, onFrame = ::onEncodedFrame, log = logger::log)
         try {
@@ -533,7 +556,7 @@ class CarSession(
             // so hold the request and answer when the next frame lands.
             val next = pullQueue.poll()
             if (next == null) {
-                pendingRequests++
+                if (pendingRequests < MAX_PENDING_REQUESTS) pendingRequests++
                 scheduleStarvationCheck(stream)
                 return
             }
@@ -543,18 +566,30 @@ class CarSession(
 
     private val watchdog = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /** If the encoder stalls, answer with an empty frame as CarbitLink does; replaying an old one jumps the picture back. */
+    /**
+     * If the encoder stalls, answer with an empty frame as CarbitLink does; replaying an old one
+     * jumps the picture back.
+     *
+     * At most one check is ever outstanding. The car pulls frames at ~78/s while the encoder
+     * produces 30/s, so scheduling one runnable per unanswered request put ~50 posts/s on the main
+     * thread -- the same thread that composites the car's picture. That is a plausible contributor
+     * to uneven pacing, and it is pure cost: all those checks look at the same two counters.
+     */
     private fun scheduleStarvationCheck(stream: MirrorStream) {
+        if (starvationCheckPending) return
+        starvationCheckPending = true
         val sentBefore = framesSent
         watchdog.postDelayed({
             synchronized(frameLock) {
-                // Anything sent since this request means the encoder is alive and the request will be answered.
+                starvationCheckPending = false
                 if (framesSent == sentBefore && pendingRequests > 0 && dataStream === stream) {
                     pendingRequests--
                     stream.write(MirrorDataChannel.NO_FRAME)
                     // A still screen gives the encoder nothing, so a waiting car never got a keyframe.
                     display.redraw()
                 }
+                // More requests may still be waiting; arm one more check rather than one per request.
+                if (pendingRequests > 0 && dataStream === stream) scheduleStarvationCheck(stream)
             }
         }, ENCODER_STALL_MS)
     }
@@ -588,7 +623,9 @@ class CarSession(
             if (waitingForKey) {
                 if (!isKey) {
                     dev.caraalink.diagnostics.PerfStats.mirrorFramesDropped++
-                    encoder?.requestKeyFrame()
+                    // Rate-limited: this runs for every skipped frame, and the car pulls far faster
+                    // than frames arrive -- see waitForKeyframe.
+                    waitForKeyframe()
                     return
                 }
                 waitingForKey = false
@@ -601,7 +638,7 @@ class CarSession(
                 }
                 if (pullQueue.size >= MAX_PULL_QUEUE) {
                     // Every later P-frame references this dropped one, so hold them all until a keyframe.
-                    if (!isKey) { waitingForKey = true; encoder?.requestKeyFrame(); return }
+                    if (!isKey) { waitForKeyframe(); return }
                     dev.caraalink.diagnostics.PerfStats.mirrorFramesDropped += pullQueue.size
                     pullQueue.clear()
                 }
@@ -609,17 +646,48 @@ class CarSession(
                 return
             }
             if (stream.backlogAgeMs() > MAX_PUSH_LAG_MS) {
-                if (!isKey) { waitingForKey = true; encoder?.requestKeyFrame(); return }
+                if (!isKey) { waitForKeyframe(); return }
                 stream.clearBacklog()
             }
             sendFrameLocked(stream, data)
         }
     }
 
+    /**
+     * Wait for a keyframe, asking for one only if none is already coming. Caller holds [frameLock].
+     *
+     * Asking on every dropped frame used to mean ~78 keyframe requests a second -- the car pulls
+     * faster than frames are produced, so every skipped frame asked again. An encoder honours each
+     * request with a full intra frame, so the extra requests were not polite questions: they made
+     * the encoder spend most of its bitrate on keyframes exactly when it was already behind. That
+     * is the mechanism behind "smoother with a lower tier but still stuttering".
+     */
+    private fun waitForKeyframe() {
+        waitingForKey = true
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastKeyFrameRequestAt < KEYFRAME_REQUEST_GAP_MS) return
+        lastKeyFrameRequestAt = now
+        encoder?.requestKeyFrame()
+    }
+
     companion object {
         private const val TAG = "CarSession"
         private const val APPSTATUS_BACKGROUND = 0x20030
         private const val MAX_PULL_QUEUE = 2
+        /** The encoder's rate in pull mode when nothing caps it: what a 30 fps AA frame implies. */
+        private const val PULL_MODE_FPS = 30
+        /**
+         * How many car requests may be held waiting for the encoder. The car pulls far faster than
+         * 30 fps, and holding every request let one slow frame answer a burst of stale ones all at
+         * once -- the picture then lurches. Past this, extra requests wait for the next frame.
+         */
+        private const val MAX_PENDING_REQUESTS = 2
+        /**
+         * Shortest gap between keyframe requests while waiting to recover. One per 400 ms is still
+         * far more often than the encoder's own 2 s GOP, so recovery stays prompt without the
+         * request storm described in [waitForKeyframe].
+         */
+        private const val KEYFRAME_REQUEST_GAP_MS = 400L
         private const val ENCODER_STALL_MS = 200L
         /** A frame queued longer than this means the car fell behind: skip ahead to a fresh keyframe. */
         private const val MAX_PUSH_LAG_MS = 150L

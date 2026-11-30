@@ -2,6 +2,7 @@ package dev.caraalink.link
 
 import android.view.MotionEvent
 import dev.caraalink.diagnostics.DiagnosticLogger
+import dev.caraalink.settings.AppSettings
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -90,6 +91,30 @@ fun tightest(a: StreamLimits?, b: StreamLimits?): StreamLimits? = when {
         maxFps = minOf(a.maxFps, b.maxFps),
         maxBitRate = minOf(a.maxBitRate, b.maxBitRate),
     )
+}
+
+/**
+ * The cap each Settings > Video tier asks for, or null for "send what the car asked for".
+ *
+ * The tiers step *pixels* down, because that is what a head unit's decoder and our own encoder
+ * both spend their time on, and because a smaller frame is also a shorter burst on the wire --
+ * which is what uneven pacing ("judder") actually is. Bitrate comes down with them only enough to
+ * keep the picture from getting blocky: the smallest tier still carries more bits per pixel than
+ * the one above it, so "smaller" never means "worse looking" here.
+ *
+ * Sizes are deliberately plain 16:9 bounds. [clampedTo] keeps the car's own aspect ratio, so a
+ * 2.67:1 panel gets 1600x600 / 1280x480 / 960x360 from these, and a 16:9 panel gets the sizes as
+ * written.
+ */
+fun limitsFor(preset: AppSettings.StreamPreset): StreamLimits? = when (preset) {
+    AppSettings.StreamPreset.OFF -> null
+    AppSettings.StreamPreset.LIGHT -> StreamLimits(maxWidth = 1600, maxHeight = 900, maxFps = 30, maxBitRate = 3_000_000)
+    // The same cap the old on/off switch applied, so an existing install behaves identically.
+    AppSettings.StreamPreset.MEDIUM -> StreamLimits()
+    // The smallest frame, and the encoder is told to budget for 24 fps rather than 30. That is the
+    // rate the encoder's rate control plans around, not a guarantee it drops frames -- the frames
+    // themselves come from AA, whose own frame rate lives in Settings > Video.
+    AppSettings.StreamPreset.STRONG -> StreamLimits(maxWidth = 960, maxHeight = 540, maxFps = 24, maxBitRate = 1_500_000)
 }
 
 /**
@@ -225,7 +250,7 @@ class MirrorControlChannel(
                 } else {
                     // Say both numbers: a softer picture is the intent, but a silently different
                     // size is how a picture ends up cropped or squeezed.
-                    logger.log("CONFIG_CAPTURE $requested -> $cfg (lighter stream)")
+                    logger.log("CONFIG_CAPTURE $requested -> $cfg (stream cap)")
                 }
                 host.onCaptureConfig(cfg)
                 val rly = ByteBuffer.allocate(if (cfg.supportExtendProtocol != 0) 9 else 8).order(ByteOrder.LITTLE_ENDIAN)

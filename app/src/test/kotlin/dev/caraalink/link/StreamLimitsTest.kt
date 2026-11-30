@@ -3,13 +3,15 @@ package dev.caraalink.link
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * "Lighter stream" caps what the car receives. The part that must not go wrong: the size the
- * encoder builds and the size we tell the car are the same, or the car shows a cropped or
- * squeezed picture -- so that contract is pinned here.
+ * The Settings > Video stream cap. The part that must not go wrong: the size the encoder builds and
+ * the size we tell the car are the same, or the car shows a cropped or squeezed picture -- so that
+ * contract is pinned here, along with the ladder itself.
  */
 class StreamLimitsTest {
 
@@ -92,5 +94,69 @@ class StreamLimitsTest {
         val capped = CaptureConfig.parse(body).clampedTo(StreamLimits())
 
         assertEquals(1280 to 480, capped.width to capped.height)
+    }
+
+    @Test
+    fun offMeansNoCapAtAll() {
+        assertNull(limitsFor(dev.caraalink.settings.AppSettings.StreamPreset.OFF))
+    }
+
+    @Test
+    fun everyTierStepsPixelsDownAndKeepsTheCarsShape() {
+        // CarbitLink's own 1920x720 (2.67:1) panel: each tier must keep that shape, so nothing is
+        // cropped or squeezed -- only scaled. Exact pixels are deliberately not asserted: the
+        // clamp is float arithmetic, and what matters is smaller each step, same aspect.
+        val carAspect = 1920.0 / 720
+        val car = request(1920, 720, 30, 4_194_304)
+        val sizes = dev.caraalink.settings.AppSettings.StreamPreset.entries
+            .filter { it != dev.caraalink.settings.AppSettings.StreamPreset.OFF }
+            .map { car.clampedTo(limitsFor(it)) }
+            .map { it.width to it.height }
+
+        assertEquals(3, sizes.size)
+        for (i in 1 until sizes.size) {
+            assertTrue("tier $i is smaller: ${sizes[i]} vs ${sizes[i - 1]}", sizes[i].first < sizes[i - 1].first)
+        }
+        for ((w, h) in sizes) {
+            assertEquals("aspect of ${w}x$h", carAspect, w.toDouble() / h, 0.01)
+        }
+    }
+
+    @Test
+    fun eachTierCarriesAtLeastAsManyBitsPerPixelAsTheOneAbove() {
+        // The point of the ladder: going down a tier must never mean a blockier picture, only a
+        // smaller one. Sized the way the app actually sends: [clampedTo] scales the car's request
+        // but leaves wantFps=0 in pull mode, and CarSession is what turns that into a real rate.
+        val car = request(1920, 720, 0, 4_194_304)
+        fun density(preset: dev.caraalink.settings.AppSettings.StreamPreset): Double {
+            val cfg = car.clampedTo(limitsFor(preset))
+            val fps = limitsFor(preset)?.maxFps ?: 30
+            return cfg.bitRate.toDouble() / (cfg.encodeWidth.toDouble() * cfg.encodeHeight * fps)
+        }
+        val light = density(dev.caraalink.settings.AppSettings.StreamPreset.LIGHT)
+        val medium = density(dev.caraalink.settings.AppSettings.StreamPreset.MEDIUM)
+        val strong = density(dev.caraalink.settings.AppSettings.StreamPreset.STRONG)
+        assertTrue("medium $medium >= light $light", medium >= light)
+        assertTrue("strong $strong >= medium $medium", strong >= medium)
+    }
+
+    @Test
+    fun theStrongTierAlsoCutsTheFrameRate() {
+        // A decoder that cannot sustain 30 fps looks better at a steady 24 than at a struggling 30.
+        val capped = request(1920, 720, 30, 4_194_304)
+            .clampedTo(limitsFor(dev.caraalink.settings.AppSettings.StreamPreset.STRONG))
+
+        assertEquals(24, capped.wantFps)
+    }
+
+    @Test
+    fun pullModeSurvivesEveryTier() {
+        for (preset in dev.caraalink.settings.AppSettings.StreamPreset.entries) {
+            assertEquals(
+                "preset $preset",
+                0,
+                request(1920, 720, 0, 4_194_304).clampedTo(limitsFor(preset)).wantFps,
+            )
+        }
     }
 }
