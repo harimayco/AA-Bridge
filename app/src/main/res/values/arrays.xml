@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="resolution_mode_entries">
-        <item>Match this car's screen (auto)</item>
-        <item>Match the car's own panel size</item>
+        <item>Match this car (auto)</item>
+        <item>Fit this car panel size</item>
         <item>Custom</item>
     </string-array>
     <string-array name="resolution_mode_values">
