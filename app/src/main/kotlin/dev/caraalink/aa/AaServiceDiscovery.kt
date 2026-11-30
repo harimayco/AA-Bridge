@@ -159,11 +159,22 @@ object AaServiceDiscovery {
         // and sizing when the owner hasn't set a specific custom target.
         val isCustom = AppSettings.resolutionMode(context) == AppSettings.ResolutionMode.CUSTOM
         val customWh = if (isCustom) AppSettings.customResolution(context) else null
+        // MATCH_CAR: the session runs at the closest size AA offers that still fits the car's own
+        // reported panel, so the picture is not rendered larger than the panel and then scaled down
+        // again. Running AA at 1280x720 for a 1024x600 panel meant every frame was decoded,
+        // re-encoded and resized for a size that was discarded -- on a phone that is also encoding
+        // the result, that cost is the difference between smooth and a blocked main thread.
+        val matchCar = AppSettings.resolutionMode(context) == AppSettings.ResolutionMode.MATCH_CAR
         val metrics = context.resources.displayMetrics
+        val carWidth = dev.caraalink.link.CarScreenInfo.width
+        val carHeight = dev.caraalink.link.CarScreenInfo.height
         val portrait = if (preview && customWh == null) {
             metrics.heightPixels >= metrics.widthPixels
         } else if (customWh != null) {
             customWh.second > customWh.first
+        } else if (matchCar && carWidth > 0 && carHeight > 0) {
+            // The panel is the truth in this mode, not the stored orientation guess.
+            carHeight > carWidth
         } else {
             when (AppSettings.carOrientation(context)) {
                 AppSettings.CarOrientation.PORTRAIT -> true
@@ -191,6 +202,8 @@ object AaServiceDiscovery {
             candidates.minByOrNull {
                 kotlin.math.abs(it.width * it.height - metrics.widthPixels * metrics.heightPixels)
             } ?: defaultRes
+        } else if (matchCar && carWidth > 0 && carHeight > 0) {
+            bestForPanel(candidates, carWidth, carHeight) ?: defaultRes
         } else {
             defaultRes
         }
@@ -223,7 +236,7 @@ object AaServiceDiscovery {
         // exclusive: FIT relies on the margin for a clean no-letterbox fit;
         // FILL needs the full uncropped frame to crop from itself.
         val (widthMargin, heightMargin) = if (AppSettings.aaAutoCrop(context) && AppSettings.aaFillMode(context) == AppSettings.AaFillMode.FIT) {
-            autoMargin(resolution, dev.caraalink.link.CarScreenInfo.width, dev.caraalink.link.CarScreenInfo.height)
+            autoMargin(resolution, carWidth, carHeight)
         } else 0 to 0
         return Config(
             resolution = resolution, frameRate = frameRate, density = density,
@@ -232,6 +245,24 @@ object AaServiceDiscovery {
             widthMargin = widthMargin, heightMargin = heightMargin,
             phoneMediaAudio = AppSettings.aaAudioRoute(context) == AppSettings.AaAudioRoute.PHONE_DIRECT,
         )
+    }
+
+    /**
+     * The largest offered size that still fits inside [carWidth]x[carHeight], so the session is
+     * never bigger than the panel it will be shown on.
+     *
+     * Bigger-than-panel is the case worth avoiding: AA renders at that size, the decoder produces
+     * that many pixels, and then the car view scales it back down -- all of it wasted on a phone
+     * that is also re-encoding. When nothing fits (a panel smaller than AA's smallest size), the
+     * smallest offered size is used rather than nothing, and AA's own scaler handles the rest.
+     *
+     * Pure, so the choice is testable without a Context or a car.
+     */
+    internal fun bestForPanel(candidates: List<AaResolution>, carWidth: Int, carHeight: Int): AaResolution? {
+        if (carWidth <= 0 || carHeight <= 0) return null
+        return candidates.filter { it.width <= carWidth && it.height <= carHeight }
+            .maxByOrNull { it.width * it.height }
+            ?: candidates.minByOrNull { it.width * it.height }
     }
 
     /**

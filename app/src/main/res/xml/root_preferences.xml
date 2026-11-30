@@ -12,7 +12,7 @@
         <ListPreference
             android:key="video_resolution_mode"
             android:title="Resolution"
-            android:summary="Match the head unit's reported display, or force a size"
+            android:summary="AA's session size. &quot;Car's own panel size&quot; runs AA at the closest size AA offers that still fits the panel, so the frame is never shrunk twice."
             android:entries="@array/resolution_mode_entries"
             android:entryValues="@array/resolution_mode_values"
             android:defaultValue="auto" />

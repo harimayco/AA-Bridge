@@ -53,6 +53,66 @@ class AaServiceDiscoveryTest {
     }
 
     @Test
+    fun `a smaller size that fits is preferred over rendering larger than the panel`() {
+        // The reported bug: AA was configured at 1280x720 for a 1024x600 panel. Only 800x480 fits
+        // inside it, so nothing is rendered bigger than the car can show.
+        val picked = AaServiceDiscovery.bestForPanel(
+            listOf(AaResolution.R800X480, AaResolution.R1280X720),
+            carWidth = 1024, carHeight = 600,
+        )
+
+        assertEquals(AaResolution.R800X480, picked)
+    }
+
+    @Test
+    fun `the largest size that still fits is chosen`() {
+        // A 1366x768 panel fits 1280x720 but not 1920x1080.
+        val picked = AaServiceDiscovery.bestForPanel(
+            listOf(AaResolution.R800X480, AaResolution.R1280X720, AaResolution.R1920X1080),
+            carWidth = 1366, carHeight = 768,
+        )
+
+        assertEquals(AaResolution.R1280X720, picked)
+    }
+
+    @Test
+    fun `an exact panel match wins over anything smaller`() {
+        val picked = AaServiceDiscovery.bestForPanel(
+            listOf(AaResolution.R800X480, AaResolution.R1280X720, AaResolution.R1920X1080),
+            carWidth = 1280, carHeight = 720,
+        )
+
+        assertEquals(AaResolution.R1280X720, picked)
+    }
+
+    @Test
+    fun `a panel smaller than every offered size still gets the smallest`() {
+        // Sending nothing is not an option, and picking the largest would cost four times the
+        // pixels; AA scales the smallest up on its own.
+        val picked = AaServiceDiscovery.bestForPanel(
+            listOf(AaResolution.R800X480, AaResolution.R1280X720),
+            carWidth = 640, carHeight = 480,
+        )
+
+        assertEquals(AaResolution.R800X480, picked)
+    }
+
+    @Test
+    fun `an unknown panel falls back instead of guessing`() {
+        // CarScreenInfo is empty before a car connects; a guess here would be worse than the
+        // caller's own default.
+        assertEquals(null, AaServiceDiscovery.bestForPanel(listOf(AaResolution.R1280X720), 0, 0))
+    }
+
+    @Test
+    fun `a portrait panel is never handed a landscape session`() {
+        val portrait = AaResolution.values().filter { it.height > it.width }
+        val picked = AaServiceDiscovery.bestForPanel(portrait, carWidth = 720, carHeight = 1280)
+
+        assertEquals(AaResolution.R720X1280, picked)
+    }
+
+    @Test
     fun `unknown car dimensions (no car connected yet) means no crop`() {
         val (widthMargin, heightMargin) = AaServiceDiscovery.autoMargin(AaResolution.R1920X1080, carWidth = 0, carHeight = 0)
 

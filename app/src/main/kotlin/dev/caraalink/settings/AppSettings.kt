@@ -12,7 +12,7 @@ import androidx.preference.PreferenceManager
  */
 object AppSettings {
 
-    enum class ResolutionMode { AUTO, CUSTOM }
+    enum class ResolutionMode { AUTO, CUSTOM, MATCH_CAR }
     enum class UsbRoleOverride { AUTO, FORCE_ACCESSORY, FORCE_HOST }
     enum class AaAudioRoute { BT_PREFERRED, DEVICE_ONLY, PHONE_DIRECT }
     enum class CarOrientation { AUTO, LANDSCAPE, PORTRAIT }
@@ -54,6 +54,7 @@ object AppSettings {
     fun resolutionMode(context: Context): ResolutionMode =
         when (prefs(context).getString("video_resolution_mode", "auto")) {
             "custom" -> ResolutionMode.CUSTOM
+            "match_car" -> ResolutionMode.MATCH_CAR
             else -> ResolutionMode.AUTO
         }
 
@@ -189,6 +190,23 @@ object AppSettings {
         if (p.getBoolean("fast_video_defaults", false)) return
         p.edit().putBoolean("video_downscale_720p", true).putString("video_frame_rate", "30")
             .putBoolean("fast_video_defaults", true).apply()
+    }
+
+    /**
+     * Moves every install once onto "match this car's screen", which used to be impossible to choose.
+     *
+     * Before this, a 1024x600 head unit got a 1280x720 AA session that was then scaled down again, so
+     * every frame was decoded, re-encoded and resized for a size that was discarded. Only a stored
+     * "auto" is migrated: an explicit Custom choice, or a size the owner picked by hand, is left
+     * alone.
+     */
+    fun applyMatchCarScreenDefault(context: Context) {
+        val p = prefs(context)
+        if (p.getBoolean("match_car_screen_seen", false)) return
+        p.edit().apply {
+            if (p.getString("video_resolution_mode", "auto") == "auto") putString("video_resolution_mode", "match_car")
+            putBoolean("match_car_screen_seen", true)
+        }.apply()
     }
 
     /**
