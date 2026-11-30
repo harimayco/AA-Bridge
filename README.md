@@ -36,7 +36,7 @@ The app runs on your phone. It starts a local Android Auto session and sends it 
 
 ## Download
 
-Download [AA-Bridge.apk](https://github.com/alimorgaan/AA-Bridge/releases/latest/download/AA-Bridge.apk), the latest release. Android asks once to allow installs from your browser or chat app. The app checks for updates by itself.
+Download [AA-Bridge.apk](https://github.com/harimayco/AA-Bridge/releases/latest/download/AA-Bridge.apk), the latest release. Android asks once to allow installs from your browser or chat app. The app checks for updates by itself.
 
 ## Setup
 
@@ -87,6 +87,18 @@ Needs JDK 17 and the Android SDK.
 ```bash
 ./gradlew assembleDebug
 ```
+
+### Pointing the update check somewhere else
+
+The in-app update check looks for releases in `UPDATE_OWNER`/`UPDATE_REPO`, which default to
+`harimayco/AA-Bridge` and can be overridden at build time:
+
+```bash
+./gradlew assembleRelease -PupdateOwner=someone -PupdateRepo=Their-AA-Bridge
+```
+
+An APK built this way follows that repository's latest release, provided the asset is still named
+`AA-Bridge.apk`.
 
 ### Branches and CI
 
