@@ -207,4 +207,19 @@ object AppSettings {
      */
     fun webKeyboardFullWidth(context: Context): Boolean =
         prefs(context).getBoolean("web_keyboard_full", true)
+
+    /** Where the draggable dock was left, as a fraction of the car screen. */
+    fun dockX(context: Context): Float = prefs(context).getFloat("dock_x", 0.94f)
+
+    fun dockY(context: Context): Float = prefs(context).getFloat("dock_y", 0.90f)
+
+    fun setDockPosition(context: Context, x: Float, y: Float) {
+        prefs(context).edit().putFloat("dock_x", x).putFloat("dock_y", y).apply()
+    }
+
+    fun dockHidden(context: Context): Boolean = prefs(context).getBoolean("dock_hidden", false)
+
+    fun setDockHidden(context: Context, hidden: Boolean) {
+        prefs(context).edit().putBoolean("dock_hidden", hidden).apply()
+    }
 }

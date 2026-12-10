@@ -52,6 +52,8 @@ class AaCarPresentation(
     private val initialWeb: WebTarget? = null,
     /** Called when the user closes the web pane from inside it, so the caller can forget it. */
     private val onWebClosed: () -> Unit = {},
+    /** Asks the owner (CarDisplay) to open a target, so the choice survives a rebuilt presentation. */
+    private val onRequestWeb: (WebTarget) -> Unit = {},
 ) : Presentation(context, display) {
 
     private var surface: Surface? = null
@@ -63,6 +65,12 @@ class AaCarPresentation(
     private var webPane: WebPane? = null
     private var rootView: FrameLayout? = null
     private var keyboard: dev.caraalink.web.CarKeyboard? = null
+    private var dock: dev.caraalink.web.CarDock? = null
+    private var sheet: dev.caraalink.web.AppSheet? = null
+    private var lastTarget: WebTarget? = null
+    private var fullscreenView: android.view.View? = null
+    private var fullscreenCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
+    private var fractionBeforeFullscreen = 0.5f
     private var lastDividerAt = 0L
 
     /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
@@ -225,8 +233,125 @@ class AaCarPresentation(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+
+        // One dock, one sheet. Everything the split can do lives here instead of in a strip of
+        // small buttons that had to fit a narrow pane and never did.
+        val sheet = dev.caraalink.web.AppSheet(context)
+        sheet.onPick = { target ->
+            onRequestWeb(target)
+            sheet.close()
+        }
+        sheet.onPreset = { share ->
+            applyPreset(share)
+            sheet.close()
+        }
+        sheet.onSwap = {
+            val current = splitLayout
+            if (current != null) current.webFirst = !current.webFirst
+            sheet.close()
+        }
+        sheet.onKeyboard = {
+            toggleKeyboard()
+            sheet.close()
+        }
+        sheet.onHideDock = {
+            setDockVisible(false)
+            sheet.close()
+        }
+        sheet.onDismiss = { sheet.close() }
+        this.sheet = sheet
+        root.addView(
+            sheet,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        val dock = dev.caraalink.web.CarDock(context)
+        dock.onOpen = { showSheet() }
+        dock.onMoved = { x, y ->
+            dev.caraalink.settings.AppSettings.setDockPosition(context, x, y)
+        }
+        this.dock = dock
+        root.addView(dock, FrameLayout.LayoutParams(dp(64), dp(64)))
+        dock.visibility = if (dev.caraalink.settings.AppSettings.dockHidden(context)) {
+            View.GONE
+        } else {
+            View.VISIBLE
+        }
+        root.post {
+            dock.placeWithin(
+                root.width,
+                root.height,
+                dev.caraalink.settings.AppSettings.dockX(context),
+                dev.caraalink.settings.AppSettings.dockY(context),
+            )
+        }
+
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
         setContentView(root)
+    }
+
+    private fun showSheet() {
+        val split = splitLayout ?: return
+        sheet?.open(split.fraction, split.webFirst)
+    }
+
+    /**
+     * 1 = Android Auto only, 0 = web only.
+     *
+     * A ratio chosen with nothing open would be a no-op, so it opens the last target instead --
+     * otherwise the buttons look broken when the pane is closed.
+     */
+    private fun applyPreset(share: Float) {
+        val split = splitLayout ?: return
+        if (share >= 0.999f) {
+            closeWeb()
+            return
+        }
+        if (!split.webVisible) {
+            val target = lastTarget ?: WebTarget.YOUTUBE
+            onRequestWeb(target)
+        }
+        split.fraction = share.coerceIn(0f, 0.999f)
+    }
+
+    private fun setDockVisible(visible: Boolean) {
+        dev.caraalink.settings.AppSettings.setDockHidden(context, !visible)
+        dock?.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * HTML5 fullscreen from the page itself. The view has to be lifted out of the WebView into a
+     * window that fills the screen; that is what makes YouTube's own fullscreen button work.
+     */
+    private fun handleHtmlFullscreen(
+        view: android.view.View?,
+        callback: android.webkit.WebChromeClient.CustomViewCallback?,
+    ) {
+        val root = rootView ?: return
+        if (view == null) {
+            fullscreenView?.let { root.removeView(it) }
+            fullscreenView = null
+            fullscreenCallback = null
+            splitLayout?.fraction = fractionBeforeFullscreen
+            return
+        }
+        if (fullscreenView != null) return
+        fractionBeforeFullscreen = splitLayout?.fraction ?: 0.5f
+        splitLayout?.fraction = 0f
+        fullscreenView = view
+        fullscreenCallback = callback
+        root.addView(
+            view,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        view.bringToFront()
+        dock?.bringToFront()
     }
 
     /**
@@ -241,6 +366,7 @@ class AaCarPresentation(
     private fun applyWeb(target: WebTarget?) {
         val split = splitLayout ?: return
         val host = webHost ?: return
+        if (target != null) lastTarget = target
         if (target == null) {
             split.webVisible = false
             hideKeyboard()
@@ -275,6 +401,11 @@ class AaCarPresentation(
     }
 
     private fun closeWeb() {
+        if (fullscreenView != null) {
+            fullscreenCallback?.onCustomViewHidden()
+            fullscreenView = null
+            fullscreenCallback = null
+        }
         applyWeb(null)
         onWebClosed()
     }
@@ -284,10 +415,19 @@ class AaCarPresentation(
         context,
         target,
         onClose = { closeWeb() },
-        onRatio = { share -> splitLayout?.fraction = share },
-        onFullWeb = { splitLayout?.fraction = 0f },
-        onKeyboard = { toggleKeyboard() },
+        onFullWeb = {
+            val split = splitLayout
+            if (split != null) {
+                if (split.fraction <= 0.001f) {
+                    split.fraction = fractionBeforeFullscreen
+                } else {
+                    fractionBeforeFullscreen = split.fraction
+                    split.fraction = 0f
+                }
+            }
+        },
         onEditable = { focused -> if (focused) showKeyboard() else hideKeyboard() },
+        onHtmlFullscreen = { view, callback -> handleHtmlFullscreen(view, callback) },
     )
 
     private fun toggleKeyboard() {
@@ -364,6 +504,8 @@ class AaCarPresentation(
     override fun onStop() {
         main.removeCallbacks(webPerfLog)
         hideKeyboard()
+        fullscreenView?.let { rootView?.removeView(it) }
+        fullscreenView = null
         webPane?.destroy()
         webPane = null
         webHost?.removeAllViews()

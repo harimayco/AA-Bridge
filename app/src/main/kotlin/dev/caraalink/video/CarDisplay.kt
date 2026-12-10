@@ -126,6 +126,7 @@ class CarDisplay(
             onTouch = { pointers, actionIndex, action -> aaOnTouch?.invoke(pointers, actionIndex, action) },
             initialWeb = webTarget,
             onWebClosed = { webTarget = null },
+            onRequestWeb = { target -> openWeb(target) },
         )
     }
 

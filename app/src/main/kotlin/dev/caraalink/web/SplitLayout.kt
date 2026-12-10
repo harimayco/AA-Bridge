@@ -38,6 +38,14 @@ class SplitLayout(context: Context) : ViewGroup(context) {
             requestLayout()
         }
 
+    /** Which side the web pane takes. Android Auto keeps the other side. */
+    var webFirst: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
     private val dividerWidth: Int
 
     init {
@@ -87,10 +95,18 @@ class SplitLayout(context: Context) : ViewGroup(context) {
         when {
             splitting -> {
                 val aaW = aa.measuredWidth
-                aa.layout(0, 0, aaW, h)
-                divider?.layout(aaW, 0, aaW + dividerWidth, h)
-                val webX = aaW + dividerWidth
-                web?.layout(webX, 0, webX + (web?.measuredWidth ?: 0), h)
+                val webW = web?.measuredWidth ?: 0
+                if (webFirst) {
+                    web?.layout(0, 0, webW, h)
+                    divider?.layout(webW, 0, webW + dividerWidth, h)
+                    val aaX = webW + dividerWidth
+                    aa.layout(aaX, 0, aaX + aaW, h)
+                } else {
+                    aa.layout(0, 0, aaW, h)
+                    divider?.layout(aaW, 0, aaW + dividerWidth, h)
+                    val webX = aaW + dividerWidth
+                    web?.layout(webX, 0, webX + webW, h)
+                }
             }
             webVisible && fraction <= 0.001f -> {
                 aa.layout(0, 0, 0, h)

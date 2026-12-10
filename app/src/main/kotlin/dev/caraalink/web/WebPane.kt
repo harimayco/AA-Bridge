@@ -17,7 +17,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -38,12 +37,12 @@ class WebPane(
     context: Context,
     val target: WebTarget,
     private val onClose: () -> Unit,
-    private val onRatio: (Float) -> Unit,
+    /** Fullscreen for this pane: Android Auto out of the way, the page across the screen. */
     private val onFullWeb: () -> Unit,
-    /** The pane does not own the keyboard: the presentation places it, full width or not. */
-    private val onKeyboard: () -> Unit,
     /** A page element took or lost focus, so the presentation can raise or drop the keyboard. */
     private val onEditable: (Boolean) -> Unit,
+    /** The page itself went full screen (HTML5 video); the presentation owns where that view goes. */
+    private val onHtmlFullscreen: (android.view.View?, android.webkit.WebChromeClient.CustomViewCallback?) -> Unit,
 ) : LinearLayout(context) {
 
     private val web = WebView(context)
@@ -115,6 +114,18 @@ class WebPane(
             override fun onPermissionRequest(request: PermissionRequest) {
                 request.deny()
             }
+
+            /**
+             * Without these two, WebView tells the page it cannot go full screen and the page's
+             * own fullscreen button does nothing -- which is exactly how it was reported.
+             */
+            override fun onShowCustomView(view: android.view.View, callback: android.webkit.WebChromeClient.CustomViewCallback) {
+                onHtmlFullscreen(view, callback)
+            }
+
+            override fun onHideCustomView() {
+                onHtmlFullscreen(null, null)
+            }
         }
         addView(web, LayoutParams(MATCH_PARENT, 0, 1f))
         addView(buildControls(), LayoutParams(MATCH_PARENT, dp(CONTROLS_DP)))
@@ -126,33 +137,24 @@ class WebPane(
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#141B19"))
-            setPadding(dp(4), 0, dp(4), 0)
+            setBackgroundColor(Color.parseColor("#121917"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
         }
-        row.addView(
-            ImageView(context).apply { setImageResource(target.iconRes) },
-            LinearLayout.LayoutParams(dp(22), dp(22)).apply { setMargins(0, 0, dp(4), 0) },
-        )
-        row.addView(button("◀") { goBack() })
-        row.addView(button("⌨") { onKeyboard() })
-        row.addView(button("½") { onRatio(0.5f) })
-        row.addView(button("WEB+") { onRatio(0.3f) })
-        row.addView(button("⛶") { onFullWeb() })
-        // Pushes close to the far edge, so the destructive button is never next to the others.
+        // Two buttons only: every other action lives in the dock's sheet, so the pane keeps its
+        // pixels and nothing is crammed into a narrow split.
+        row.addView(button("⤢") { onFullWeb() }, LinearLayout.LayoutParams(dp(64), dp(64)))
         row.addView(TextView(context), LinearLayout.LayoutParams(0, 1, 1f))
-        row.addView(button("✕") { onClose() })
+        row.addView(button("✕") { onClose() }, LinearLayout.LayoutParams(dp(64), dp(64)))
         return row
     }
 
     private fun button(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
         text = label
-        textSize = 13f
+        textSize = 24f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         isClickable = true
-        setPadding(dp(2), 0, dp(2), 0)
         background = keyBackground()
-        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { setMargins(dp(1), 0, dp(1), 0) }
         setOnClickListener { onClick() }
     }
 
@@ -313,6 +315,6 @@ class WebPane(
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private companion object {
-        const val CONTROLS_DP = 46
+        const val CONTROLS_DP = 76
     }
 }
