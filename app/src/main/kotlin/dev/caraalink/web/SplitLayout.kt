@@ -16,10 +16,10 @@ import android.view.ViewGroup
  */
 class SplitLayout(context: Context) : ViewGroup(context) {
 
-    /** Share of the usable width given to the AA pane. */
+    /** Share of the usable width given to the AA pane. 0 = web full screen, 1 = AA full. */
     var fraction: Float = 0.55f
         set(value) {
-            val clamped = value.coerceIn(MIN_FRACTION, MAX_FRACTION)
+            val clamped = value.coerceIn(0f, 1f)
             if (clamped != field) {
                 field = clamped
                 requestLayout()
@@ -51,36 +51,57 @@ class SplitLayout(context: Context) : ViewGroup(context) {
         val aa = getChildAt(0)
         val divider = getChildAt(1)
         val web = getChildAt(2)
-        if (webVisible && web != null) {
-            val usable = (w - dividerWidth).coerceAtLeast(2)
-            val aaW = (usable * fraction).toInt().coerceIn(1, usable - 1)
-            val webW = usable - aaW
-            aa.measure(exactly(aaW), exactly(h))
-            divider?.measure(exactly(dividerWidth), exactly(h))
-            web.measure(exactly(webW), exactly(h))
-        } else {
-            aa.measure(exactly(w), exactly(h))
-            divider?.measure(exactly(0), exactly(h))
-            web?.measure(exactly(0), exactly(h))
+        val splitting = webVisible && web != null && fraction > 0.001f && fraction < 0.999f
+        when {
+            splitting -> {
+                val usable = (w - dividerWidth).coerceAtLeast(2)
+                val aaW = (usable * fraction).toInt().coerceIn(1, usable - 1)
+                val webW = usable - aaW
+                aa.measure(exactly(aaW), exactly(h))
+                divider?.measure(exactly(dividerWidth), exactly(h))
+                web?.measure(exactly(webW), exactly(h))
+            }
+            webVisible && fraction <= 0.001f -> {
+                // Web full screen: AA is parked at zero width rather than hidden, so its surface
+                // and decoder stay alive and coming back is instant.
+                aa.measure(exactly(0), exactly(h))
+                divider?.measure(exactly(0), exactly(h))
+                web?.measure(exactly(w), exactly(h))
+            }
+            else -> {
+                aa.measure(exactly(w), exactly(h))
+                divider?.measure(exactly(0), exactly(h))
+                web?.measure(exactly(0), exactly(h))
+            }
         }
         setMeasuredDimension(w, h)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val h = b - t
+        val w = r - l
         val aa = getChildAt(0)
         val divider = getChildAt(1)
         val web = getChildAt(2)
-        if (webVisible && web != null) {
-            val aaW = aa.measuredWidth
-            aa.layout(0, 0, aaW, h)
-            divider?.layout(aaW, 0, aaW + dividerWidth, h)
-            val webX = aaW + dividerWidth
-            web.layout(webX, 0, webX + web.measuredWidth, h)
-        } else {
-            aa.layout(0, 0, r - l, h)
-            divider?.layout(0, 0, 0, 0)
-            web?.layout(0, 0, 0, 0)
+        val splitting = webVisible && web != null && fraction > 0.001f && fraction < 0.999f
+        when {
+            splitting -> {
+                val aaW = aa.measuredWidth
+                aa.layout(0, 0, aaW, h)
+                divider?.layout(aaW, 0, aaW + dividerWidth, h)
+                val webX = aaW + dividerWidth
+                web?.layout(webX, 0, webX + (web?.measuredWidth ?: 0), h)
+            }
+            webVisible && fraction <= 0.001f -> {
+                aa.layout(0, 0, 0, h)
+                divider?.layout(0, 0, 0, 0)
+                web?.layout(0, 0, w, h)
+            }
+            else -> {
+                aa.layout(0, 0, w, h)
+                divider?.layout(0, 0, 0, 0)
+                web?.layout(0, 0, 0, 0)
+            }
         }
     }
 
@@ -89,7 +110,5 @@ class SplitLayout(context: Context) : ViewGroup(context) {
 
     companion object {
         const val DIVIDER_DP = 14
-        private const val MIN_FRACTION = 0.25f
-        private const val MAX_FRACTION = 0.75f
     }
 }

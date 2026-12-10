@@ -5,8 +5,8 @@ import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -15,17 +15,18 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 
 /**
- * The car-side web pane: one WebView, a small strip of controls, and an optional keyboard.
+ * The car-side web pane: one WebView, and a keyboard that appears when the page asks for text.
  *
  * Lifetime is deliberately short. A WebView costs tens of megabytes and keeps a renderer
  * process alive whether or not it is drawing, so this is created when the pane opens and
  * destroyed when it closes -- there is no dormant instance sitting in the background.
+ *
+ * Controls live in the HUD bar, not here, so there is exactly one place on screen that can change
+ * the layout. This class exposes the actions the bar calls.
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 class WebPane(
     context: Context,
     val target: WebTarget,
@@ -36,9 +37,25 @@ class WebPane(
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
     private var keyboard: CarKeyboard? = null
 
+    /**
+     * The only JavaScript bridge in the app, and it carries nothing: two void methods telling us
+     * "an editable got focus" / "it lost focus". Inbound-only, no data, no return value, so a
+     * hostile page cannot use it to reach anything -- the worst it can do is raise our keyboard.
+     *
+     * Without it the alternative is polling for focus every few hundred milliseconds, which is
+     * exactly the kind of timer this project does not want running on a phone already decoding AA.
+     */
+    private inner class FocusSignal {
+        @JavascriptInterface
+        fun editable(focused: Boolean) {
+            post { if (focused) showKeyboard() else hideKeyboard() }
+        }
+    }
+
     init {
         setBackgroundColor(Color.BLACK)
         WebProfile.apply(web)
+        web.addJavascriptInterface(FocusSignal(), "AaBridgeHud")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val scheme = request.url.scheme?.lowercase()
@@ -54,6 +71,10 @@ class WebPane(
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 TvIndex.serve(context, request.url)
 
+            override fun onPageFinished(view: WebView, url: String) {
+                installFocusWatcher()
+            }
+
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 logger.log("render process gone (crashed=${detail?.didCrash()})")
                 onClose()
@@ -66,62 +87,68 @@ class WebPane(
             }
         }
         addView(web, LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        addView(buildBar(), LayoutParams(MATCH_PARENT, dp(44), Gravity.BOTTOM))
         web.loadUrl(target.url)
         logger.log("open ${target.title} ${target.url}")
     }
 
-    private fun buildBar(): View {
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#E6000000"))
-            setPadding(dp(6), 0, dp(6), 0)
-        }
-        bar.addView(control("◀") { if (web.canGoBack()) web.goBack() }, weight(1f))
-        bar.addView(control("⟳") { web.reload() }, weight(1f))
-        bar.addView(control("⌨") { toggleKeyboard() }, weight(1f))
-        bar.addView(
-            TextView(context).apply {
-                text = target.title
-                setTextColor(Color.parseColor("#B9C6C4"))
-                textSize = 13f
-                gravity = Gravity.CENTER
-            },
-            weight(3f),
-        )
-        bar.addView(control("✕") { onClose() }, weight(1f))
-        return bar
-    }
-
-    private fun control(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = label
-        textSize = 17f
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        isClickable = true
-        setOnClickListener { onClick() }
-    }
-
-    private fun weight(w: Float) = LinearLayout.LayoutParams(0, MATCH_PARENT, w)
-
     /**
-     * Shown on demand rather than kept around: it is five rows of views the AA pane would
-     * otherwise have to keep measuring for the whole trip.
+     * Kept as a document-level capture listener so it survives YouTube's in-page navigation
+     * (it never leaves the document), and guarded so a page reload does not stack listeners.
      */
-    private fun toggleKeyboard() {
-        val existing = keyboard
-        if (existing != null) {
-            removeView(existing)
-            keyboard = null
+    private fun installFocusWatcher() {
+        web.evaluateJavascript(
+            """
+            (function(){
+              if (window.__aaBridgeFocus) return;
+              window.__aaBridgeFocus = true;
+              function isEditable(t){
+                return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable === true);
+              }
+              document.addEventListener('focusin', function(e){
+                try { AaBridgeHud.editable(isEditable(e.target)); } catch (x) {}
+              }, true);
+              document.addEventListener('focusout', function(){
+                try { AaBridgeHud.editable(false); } catch (x) {}
+              }, true);
+            })();
+            """.trimIndent(),
+            null,
+        )
+    }
+
+    fun goBack() {
+        if (web.canGoBack()) web.goBack()
+    }
+
+    fun reload() {
+        web.reload()
+    }
+
+    fun toggleKeyboard() {
+        if (keyboard != null) {
+            hideKeyboard()
             return
         }
-        val kb = CarKeyboard(context) { code, meta -> sendKey(code, meta) }
-        val lp = LayoutParams(MATCH_PARENT, dp(230), Gravity.BOTTOM).apply { bottomMargin = dp(44) }
-        addView(kb, lp)
-        keyboard = kb
-        // Key events go to whatever the page has focused; without view focus the WebView drops them.
+        // The page may not have focus in the DOM yet; view focus is what lets key events land.
         web.requestFocus()
+        showKeyboard()
+    }
+
+    private fun showKeyboard() {
+        if (keyboard != null) return
+        val kb = CarKeyboard(context) { code, meta -> sendKey(code, meta) }
+        val height = minOf(dp(250), (height * 0.55f).toInt().coerceAtLeast(dp(140)))
+        addView(
+            kb,
+            LayoutParams(MATCH_PARENT, height, Gravity.BOTTOM).apply { bottomMargin = dp(64) },
+        )
+        keyboard = kb
+    }
+
+    private fun hideKeyboard() {
+        val kb = keyboard ?: return
+        removeView(kb)
+        keyboard = null
     }
 
     private fun sendKey(code: Int, metaState: Int) {

@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import dev.caraalink.web.HudBar
 import dev.caraalink.web.SplitLayout
 import dev.caraalink.web.WebPane
 import dev.caraalink.web.WebTarget
@@ -61,6 +62,7 @@ class AaCarPresentation(
     private var splitLayout: SplitLayout? = null
     private var webHost: FrameLayout? = null
     private var webPane: WebPane? = null
+    private var hudBar: HudBar? = null
     private var lastDividerAt = 0L
 
     /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
@@ -222,6 +224,28 @@ class AaCarPresentation(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        val bar = HudBar(context)
+        bar.onBack = { webPane?.goBack() }
+        bar.onReload = { webPane?.reload() }
+        bar.onKeyboard = {
+            webPane?.toggleKeyboard()
+            // Getting out of the way while typing; the tab at the bottom brings it back.
+            bar.collapse()
+        }
+        bar.onRatio = { share -> splitLayout?.fraction = share }
+        bar.onFullWeb = { splitLayout?.fraction = 0f }
+        bar.onClose = { closeWeb() }
+        hudBar = bar
+        root.addView(
+            bar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = dp(6) },
+        )
+        bar.setAvailable(initialWeb != null)
+        initialWeb?.let { bar.setTarget(iconFor(it)) }
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
         setContentView(root)
     }
@@ -243,11 +267,13 @@ class AaCarPresentation(
             webPane?.destroy()
             webPane = null
             host.removeAllViews()
+            hudBar?.setAvailable(false)
             main.removeCallbacks(webPerfLog)
             return
         }
         if (webPane?.target == target) {
             split.webVisible = true
+            hudBar?.setAvailable(true)
             return
         }
         // Switching destination reuses the host but not the renderer: a fresh WebView is cheaper
@@ -264,6 +290,8 @@ class AaCarPresentation(
             ),
         )
         split.webVisible = true
+        hudBar?.setAvailable(true)
+        hudBar?.setTarget(iconFor(target))
         webLogger.log("split open ${target.title}")
         main.removeCallbacks(webPerfLog)
         main.postDelayed(webPerfLog, 15_000)
@@ -272,6 +300,11 @@ class AaCarPresentation(
     private fun closeWeb() {
         applyWeb(null)
         onWebClosed()
+    }
+
+    private fun iconFor(target: WebTarget): Int = when (target) {
+        WebTarget.YOUTUBE -> dev.caraalink.R.drawable.ic_web_youtube
+        WebTarget.TV -> dev.caraalink.R.drawable.ic_web_tv
     }
 
     /**

@@ -52,6 +52,16 @@ abstract class WebMediaService : MediaBrowserService() {
         rootHints: Bundle?,
     ): BrowserRoot = BrowserRoot(ROOT_ID, null)
 
+    /**
+     * Android Auto subscribes to the root when the driver actually opens the app -- enumerating
+     * the list only binds it and asks for the root. Opening here means the split is already on
+     * screen, instead of showing a one-item list that needs a second tap.
+     */
+    override fun onSubscribe(parentId: String, subscribers: MediaBrowserService.SubscribeCallback) {
+        super.onSubscribe(parentId, subscribers)
+        if (parentId == ROOT_ID) openSplit()
+    }
+
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowser.MediaItem>>,

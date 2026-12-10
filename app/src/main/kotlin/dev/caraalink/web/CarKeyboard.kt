@@ -3,6 +3,7 @@ package dev.caraalink.web
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -98,12 +99,25 @@ class CarKeyboard(
 
     private fun keyView(label: String): TextView = TextView(context).apply {
         text = label
-        textSize = 15f
+        textSize = 16f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = false
-        background = rounded(Color.parseColor("#2A2A2A"), dp(6).toFloat())
+        // Pressed and selected states, so a tap visibly lands. Without it the keys feel dead.
+        background = keyBackground()
+    }
+
+    private fun keyBackground(): StateListDrawable = StateListDrawable().apply {
+        addState(
+            intArrayOf(android.R.attr.state_pressed),
+            rounded(0xFF3F5B57.toInt(), dp(7).toFloat()),
+        )
+        addState(
+            intArrayOf(android.R.attr.state_selected),
+            rounded(0xFF2F6B63.toInt(), dp(7).toFloat()),
+        )
+        addState(intArrayOf(), rounded(Color.parseColor("#2A2A2A"), dp(7).toFloat()))
     }
 
     private fun rounded(color: Int, radiusPx: Float) = GradientDrawable().apply {

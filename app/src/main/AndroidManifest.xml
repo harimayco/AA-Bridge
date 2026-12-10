@@ -101,6 +101,7 @@
         <service
             android:name=".carapp.YoutubeMediaService"
             android:exported="true"
+            android:icon="@drawable/ic_web_youtube"
             android:label="YouTube">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
@@ -110,6 +111,7 @@
         <service
             android:name=".carapp.TvMediaService"
             android:exported="true"
+            android:icon="@drawable/ic_web_tv"
             android:label="TV Live ID">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
