@@ -33,14 +33,14 @@ class WebLoginActivity : AppCompatActivity() {
         web.loadUrl(WebTarget.YOUTUBE.url)
 
         val hint = TextView(this).apply {
-            text = getString(R.string.web_login_hint)
+            text = getString(dev.caraalink.R.string.web_login_hint)
             setTextColor(Color.parseColor("#B9C6C4"))
             textSize = 13f
             setPadding(24, 16, 24, 16)
             setBackgroundColor(Color.parseColor("#E6000000"))
         }
         val done = Button(this).apply {
-            text = getString(R.string.web_login_done)
+            text = getString(dev.caraalink.R.string.web_login_done)
             setOnClickListener { finish() }
         }
         val bottom = LinearLayout(this).apply {
