@@ -6,6 +6,8 @@ import android.media.browse.MediaBrowser
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.service.media.MediaBrowserService
 import dev.caraalink.web.WebLauncherBus
 import dev.caraalink.web.WebTarget
@@ -26,6 +28,7 @@ abstract class WebMediaService : MediaBrowserService() {
     protected abstract val target: WebTarget
 
     private lateinit var session: MediaSession
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
@@ -52,16 +55,6 @@ abstract class WebMediaService : MediaBrowserService() {
         rootHints: Bundle?,
     ): BrowserRoot = BrowserRoot(ROOT_ID, null)
 
-    /**
-     * Android Auto subscribes to the root when the driver actually opens the app -- enumerating
-     * the list only binds it and asks for the root. Opening here means the split is already on
-     * screen, instead of showing a one-item list that needs a second tap.
-     */
-    override fun onSubscribe(parentId: String, subscribers: MediaBrowserService.SubscribeCallback) {
-        super.onSubscribe(parentId, subscribers)
-        if (parentId == ROOT_ID) openSplit()
-    }
-
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowser.MediaItem>>,
@@ -70,6 +63,10 @@ abstract class WebMediaService : MediaBrowserService() {
             result.sendResult(mutableListOf())
             return
         }
+        // Android Auto asks for the root's children when the driver opens the app. Opening the
+        // split here means it is already on screen, instead of showing a one-item list that
+        // needs a second tap to do anything.
+        openSplit()
         val description = MediaDescription.Builder()
             .setMediaId(ITEM_ID)
             .setTitle("${target.title} (split)")
@@ -81,8 +78,11 @@ abstract class WebMediaService : MediaBrowserService() {
     }
 
     private fun openSplit() {
-        WebLauncherBus.request(target)
-        publish(PlaybackState.STATE_PLAYING)
+        // onLoadChildren arrives on a binder thread; MediaSession wants the main one.
+        main.post {
+            WebLauncherBus.request(target)
+            publish(PlaybackState.STATE_PLAYING)
+        }
     }
 
     private fun publish(state: Int) {
