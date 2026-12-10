@@ -3,9 +3,12 @@ package dev.caraalink.web
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -14,24 +17,30 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 
 /**
- * The car-side web pane: one WebView, and a keyboard that appears when the page asks for text.
+ * The car-side web pane: the page, a control row that is always part of the layout, and a keyboard
+ * that appears when the page asks for text.
  *
- * Lifetime is deliberately short. A WebView costs tens of megabytes and keeps a renderer
- * process alive whether or not it is drawing, so this is created when the pane opens and
- * destroyed when it closes -- there is no dormant instance sitting in the background.
+ * The controls used to float over the whole screen from the presentation's root, and on a real
+ * head unit they did not appear at all. They are now an ordinary child of this pane, in normal
+ * layout flow, so they are measured by the same parent that already draws the page -- if the page
+ * is on screen, the controls are on screen. That costs a strip of height and is worth it.
  *
- * Controls live in the HUD bar, not here, so there is exactly one place on screen that can change
- * the layout. This class exposes the actions the bar calls.
+ * Lifetime is deliberately short: a WebView keeps a renderer process alive whether or not it is
+ * drawing, so this is created when the pane opens and destroyed when it closes.
  */
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 class WebPane(
     context: Context,
     val target: WebTarget,
     private val onClose: () -> Unit,
-) : FrameLayout(context) {
+    private val onRatio: (Float) -> Unit,
+    private val onFullWeb: () -> Unit,
+) : LinearLayout(context) {
 
     private val web = WebView(context)
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
@@ -44,11 +53,8 @@ class WebPane(
      * value, no data channel. Three signals out of the page -- "an editable got focus", "an ad is
      * playing", "the skip button was clicked" -- so the app can react and the log can say what
      * happened. The worst a hostile page can do is raise our keyboard or write a log line.
-     *
-     * Without it the alternative is polling the page every few hundred milliseconds, which is
-     * exactly the kind of timer this project does not want running on a phone already decoding AA.
      */
-    private inner class FocusSignal {
+    private inner class PageSignal {
         @JavascriptInterface
         fun editable(focused: Boolean) {
             post { if (focused) showKeyboard() else hideKeyboard() }
@@ -72,9 +78,10 @@ class WebPane(
     }
 
     init {
+        orientation = VERTICAL
         setBackgroundColor(Color.BLACK)
         WebProfile.apply(web)
-        web.addJavascriptInterface(FocusSignal(), "AaBridgeHud")
+        web.addJavascriptInterface(PageSignal(), "AaBridgeHud")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val scheme = request.url.scheme?.lowercase()
@@ -106,9 +113,58 @@ class WebPane(
                 request.deny()
             }
         }
-        addView(web, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        addView(web, LayoutParams(MATCH_PARENT, 0, 1f))
+        addView(buildControls(), LayoutParams(MATCH_PARENT, dp(CONTROLS_DP)))
         web.loadUrl(target.url)
         logger.log("open ${target.title} ${target.url}")
+    }
+
+    private fun buildControls(): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#141B19"))
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        row.addView(
+            ImageView(context).apply { setImageResource(target.iconRes) },
+            LinearLayout.LayoutParams(dp(22), dp(22)).apply { setMargins(0, 0, dp(4), 0) },
+        )
+        row.addView(button("◀") { goBack() })
+        row.addView(button("⌨") { toggleKeyboard() })
+        row.addView(button("½") { onRatio(0.5f) })
+        row.addView(button("WEB+") { onRatio(0.3f) })
+        row.addView(button("⛶") { onFullWeb() })
+        // Pushes close to the far edge, so the destructive button is never next to the others.
+        row.addView(TextView(context), LinearLayout.LayoutParams(0, 1, 1f))
+        row.addView(button("✕") { onClose() })
+        return row
+    }
+
+    private fun button(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
+        text = label
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        isClickable = true
+        setPadding(dp(2), 0, dp(2), 0)
+        background = keyBackground()
+        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { setMargins(dp(1), 0, dp(1), 0) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun keyBackground(): StateListDrawable = StateListDrawable().apply {
+        addState(
+            intArrayOf(android.R.attr.state_pressed),
+            round(Color.parseColor("#3F5B57"), dp(8).toFloat()),
+        )
+        addState(intArrayOf(), round(Color.parseColor("#22302C"), dp(8).toFloat()))
+    }
+
+    private fun round(color: Int, radius: Float) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor(color)
+        cornerRadius = radius
     }
 
     /**
@@ -139,13 +195,9 @@ class WebPane(
     /**
      * Clicks YouTube's Skip button as soon as it exists.
      *
-     * No permanent timer: the observer fires on the page's own mutations, and work is coalesced to
-     * at most one check every 300 ms. Once the real player element is found the observer moves onto
-     * it, so the rest of the page stops being watched.
-     *
-     * It cannot remove an ad -- it only presses the button YouTube already put there. If the site
-     * rejects the synthetic click, the log says "ad: playing, no skip button yet" and nothing else
-     * happens; that is the honest failure mode, and the setting exists to turn it off.
+     * No permanent timer: the observer fires on the page's own mutations, work is coalesced to at
+     * most one check every 300 ms, and once the real player is found the observer moves onto it.
+     * It cannot remove an ad -- only press the button YouTube already put there.
      */
     private fun installAdSkipper() {
         web.evaluateJavascript(
@@ -193,7 +245,6 @@ class WebPane(
                   }
                   return;
                 }
-                // One retry a moment later: the first click can land before the button is armed.
                 setTimeout(function(){
                   if (adShowing() && Date.now() - clickedAt > 800) clickSkip();
                 }, 900);
@@ -216,8 +267,6 @@ class WebPane(
                   watcher.observe(p, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
                   onPlayer = true;
                 } else {
-                  // No player in the DOM yet. Class changes are irrelevant until it exists, so
-                  // only additions are watched; the observer moves onto the player when it lands.
                   watcher.observe(document.documentElement, {childList: true, subtree: true});
                 }
               }
@@ -242,7 +291,6 @@ class WebPane(
             hideKeyboard()
             return
         }
-        // The page may not have focus in the DOM yet; view focus is what lets key events land.
         web.requestFocus()
         showKeyboard()
     }
@@ -250,11 +298,9 @@ class WebPane(
     private fun showKeyboard() {
         if (keyboard != null) return
         val kb = CarKeyboard(context) { code, meta -> sendKey(code, meta) }
-        val height = minOf(dp(250), (height * 0.55f).toInt().coerceAtLeast(dp(140)))
-        addView(
-            kb,
-            LayoutParams(MATCH_PARENT, height, Gravity.BOTTOM).apply { bottomMargin = dp(64) },
-        )
+        val h = if (height > 0) minOf(dp(220), height / 2) else dp(200)
+        // Between the page and the control row, so typing never covers either.
+        addView(kb, 1, LayoutParams(MATCH_PARENT, h))
         keyboard = kb
     }
 
@@ -270,14 +316,6 @@ class WebPane(
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))
     }
 
-    fun pause() {
-        web.onPause()
-    }
-
-    fun resume() {
-        web.onResume()
-    }
-
     fun destroy() {
         logger.log("destroy ${target.title}")
         runCatching {
@@ -288,4 +326,8 @@ class WebPane(
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val CONTROLS_DP = 46
+    }
 }

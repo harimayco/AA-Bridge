@@ -76,6 +76,9 @@
     <string name="web_login_hint">Masuk dengan akun Google. Panel di layar mobil memakai sesi yang sama.</string>
     <string name="web_login_done">Selesai</string>
     <string name="settings_web_login_hint">Terbuka dari daftar aplikasi Android Auto</string>
+    <string name="settings_open_web">Open YouTube on the car screen</string>
+    <string name="settings_open_web_hint">Shortcut for when the Android Auto tile is not listed</string>
+    <string name="settings_open_web_toast">Opening on the car. Connect if it is not already.</string>
     <string name="help_blank_q">The car screen shows nothing</string>
     <string name="help_blank_a">Check the USB cable, then make sure Android Auto\'s server is running: open Android Auto, tap ⋮, Start head unit server.</string>
     <string name="help_tap_q">Android Auto needs a tap</string>

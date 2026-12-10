@@ -17,7 +17,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import dev.caraalink.web.HudBar
 import dev.caraalink.web.SplitLayout
 import dev.caraalink.web.WebPane
 import dev.caraalink.web.WebTarget
@@ -62,7 +61,6 @@ class AaCarPresentation(
     private var splitLayout: SplitLayout? = null
     private var webHost: FrameLayout? = null
     private var webPane: WebPane? = null
-    private var hudBar: HudBar? = null
     private var lastDividerAt = 0L
 
     /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
@@ -198,7 +196,7 @@ class AaCarPresentation(
         webHost = host
         split.addView(host, ViewGroup.LayoutParams(0, 0))
         initialWeb?.let { target ->
-            val pane = WebPane(context, target) { closeWeb() }
+            val pane = buildPane(target)
             webPane = pane
             host.addView(
                 pane,
@@ -224,24 +222,6 @@ class AaCarPresentation(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        val bar = HudBar(context)
-        bar.onBack = { webPane?.goBack() }
-        bar.onReload = { webPane?.reload() }
-        bar.onKeyboard = { webPane?.toggleKeyboard() }
-        bar.onRatio = { share -> splitLayout?.fraction = share }
-        bar.onFullWeb = { splitLayout?.fraction = 0f }
-        bar.onClose = { closeWeb() }
-        hudBar = bar
-        root.addView(
-            bar,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            ).apply { bottomMargin = dp(6) },
-        )
-        bar.setAvailable(initialWeb != null)
-        initialWeb?.let { target -> bar.setTarget(target.iconRes) }
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
         setContentView(root)
     }
@@ -263,20 +243,18 @@ class AaCarPresentation(
             webPane?.destroy()
             webPane = null
             host.removeAllViews()
-            hudBar?.setAvailable(false)
             main.removeCallbacks(webPerfLog)
             return
         }
         if (webPane?.target == target) {
             split.webVisible = true
-            hudBar?.setAvailable(true)
             return
         }
         // Switching destination reuses the host but not the renderer: a fresh WebView is cheaper
         // than one that has been through a page reload and holds two histories.
         webPane?.destroy()
         host.removeAllViews()
-        val pane = WebPane(context, target) { closeWeb() }
+        val pane = buildPane(target)
         webPane = pane
         host.addView(
             pane,
@@ -286,9 +264,7 @@ class AaCarPresentation(
             ),
         )
         split.webVisible = true
-        hudBar?.setAvailable(true)
-        hudBar?.setTarget(target.iconRes)
-        webLogger.log("split open ${target.title} (bar shown)")
+        webLogger.log("split open ${target.title} (controls in pane)")
         main.removeCallbacks(webPerfLog)
         main.postDelayed(webPerfLog, 15_000)
     }
@@ -297,6 +273,15 @@ class AaCarPresentation(
         applyWeb(null)
         onWebClosed()
     }
+
+    /** One place that builds the pane, so the first open and later ones wire the same actions. */
+    private fun buildPane(target: WebTarget): WebPane = WebPane(
+        context,
+        target,
+        onClose = { closeWeb() },
+        onRatio = { share -> splitLayout?.fraction = share },
+        onFullWeb = { splitLayout?.fraction = 0f },
+    )
 
     /**
      * The divider's own hit area, wider than the line it draws. Drags are throttled to ~33 Hz:

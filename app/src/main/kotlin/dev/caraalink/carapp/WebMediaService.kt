@@ -31,25 +31,32 @@ abstract class WebMediaService : MediaBrowserService() {
 
     private lateinit var session: MediaSession
     private val main = Handler(Looper.getMainLooper())
+    private val logger = dev.caraalink.diagnostics.DiagnosticLogger(this, "media-service")
 
     /**
-     * The tile's own mark, drawn once. Android Auto reads a media app's *package* icon for the
-     * launcher entry, so two tiles from one APK carry the same logo there; this is the copy that
-     * does reach the media list and the now-playing card.
+     * The tile's own mark, drawn once.
+     *
+     * Nullable on purpose: an icon is decoration, and no decoration is worth taking the service
+     * down. If drawing it fails for any reason the tile still lists and still opens the split.
      */
-    private val icon: Bitmap by lazy {
-        val drawable = runCatching { resources.getDrawable(target.iconRes, theme) }.getOrNull()
-            ?: return@lazy Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        val w = drawable.intrinsicWidth.coerceAtLeast(96)
-        val h = drawable.intrinsicHeight.coerceAtLeast(96)
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
-            drawable.setBounds(0, 0, w, h)
-            drawable.draw(Canvas(bmp))
+    private val icon: Bitmap? by lazy {
+        runCatching {
+            val drawable = resources.getDrawable(target.iconRes, theme)
+            val w = drawable.intrinsicWidth.coerceAtLeast(96)
+            val h = drawable.intrinsicHeight.coerceAtLeast(96)
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+                drawable.setBounds(0, 0, w, h)
+                drawable.draw(Canvas(bmp))
+            }
+        }.getOrElse {
+            logger.log("icon failed for ${target.title}: $it")
+            null
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        logger.log("onCreate ${target.title}")
         session = MediaSession(this, "aabridge-${target.name.lowercase()}").apply {
             setFlags(
                 MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
@@ -64,19 +71,24 @@ abstract class WebMediaService : MediaBrowserService() {
             isActive = true
         }
         sessionToken = session.sessionToken
-        publish(PlaybackState.STATE_NONE)
+        runCatching { publish(PlaybackState.STATE_NONE) }
+            .onFailure { logger.log("initial publish failed: $it") }
     }
 
     override fun onGetRoot(
         clientPackageName: String,
         clientUid: Int,
         rootHints: Bundle?,
-    ): BrowserRoot = BrowserRoot(ROOT_ID, null)
+    ): BrowserRoot {
+        logger.log("onGetRoot ${target.title} <- $clientPackageName uid=$clientUid")
+        return BrowserRoot(ROOT_ID, null)
+    }
 
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowser.MediaItem>>,
     ) {
+        logger.log("onLoadChildren ${target.title} parent=$parentId")
         if (parentId != ROOT_ID) {
             result.sendResult(mutableListOf())
             return
@@ -85,14 +97,15 @@ abstract class WebMediaService : MediaBrowserService() {
         // split here means it is already on screen, instead of showing a one-item list that
         // needs a second tap to do anything.
         openSplit()
-        val description = MediaDescription.Builder()
+        val builder = MediaDescription.Builder()
             .setMediaId(ITEM_ID)
             .setTitle("${target.title} (split)")
             .setSubtitle("Buka di panel kanan head unit")
-            .setIconBitmap(icon)
-            .build()
+        icon?.let { builder.setIconBitmap(it) }
         result.sendResult(
-            mutableListOf(MediaBrowser.MediaItem(description, MediaBrowser.MediaItem.FLAG_PLAYABLE)),
+            mutableListOf(
+                MediaBrowser.MediaItem(builder.build(), MediaBrowser.MediaItem.FLAG_PLAYABLE),
+            ),
         )
     }
 
@@ -105,13 +118,11 @@ abstract class WebMediaService : MediaBrowserService() {
     }
 
     private fun publish(state: Int) {
-        session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, target.title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "AA Bridge")
-                .putBitmap(MediaMetadata.METADATA_KEY_ART, icon)
-                .build(),
-        )
+        val metadata = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, target.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "AA Bridge")
+        icon?.let { metadata.putBitmap(MediaMetadata.METADATA_KEY_ART, it) }
+        session.setMetadata(metadata.build())
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(

@@ -9,9 +9,14 @@ same way, and the encoder is untouched. The pane is extra content inside the sam
 
 - **Opens on select.** Tapping the tile in Android Auto is a subscribe; the split is already on
   screen, no second tap on the single item.
-- **One floating bar** (`HudBar`) for every action: back, keyboard, `AA+` / `½` / `WEB+`, `⛶` full
-  web, close. It folds itself away after 5 s and leaves a small tab behind, because on a head unit
-  the content is the point.
+- **A control row inside the pane** for every action: back, keyboard, `½`, `WEB+`, `⛶` full web,
+  close. It is a normal child of the pane's layout, not an overlay. An overlay anchored to the
+  presentation root never appeared on a real head unit; a control that is not on screen is worse
+  than no control, so the row now lives in the same layout that already draws the page -- if the
+  page is drawn, the row is drawn. It costs a strip of height and that is the right trade.
+- **A phone-side shortcut** (Settings -> Open YouTube on the car screen) requests the same pane
+  through `WebLauncherBus`. It exists because a tile that vanishes from Android Auto's list
+  otherwise leaves no way in at all.
 - **The divider still drags**, and is still the only continuous control. The bar covers the cases
   where dragging is awkward on a bumpy road.
 

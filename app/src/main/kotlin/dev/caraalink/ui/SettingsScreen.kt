@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
@@ -88,6 +89,20 @@ fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, 
             SettingsRow(rememberVectorPainter(Icons.Rounded.Info), stringResource(R.string.settings_about), onClick = onAbout)
             SettingsRow(
                 rememberVectorPainter(Icons.Rounded.PlayArrow),
+                stringResource(R.string.settings_open_web),
+                supporting = stringResource(R.string.settings_open_web_hint),
+            ) {
+                // Reaches the live session in this process. If the car is not connected yet the
+                // request waits and opens the moment it is, so this never fails silently.
+                dev.caraalink.web.WebLauncherBus.request(dev.caraalink.web.WebTarget.YOUTUBE)
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.settings_open_web_toast),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+            SettingsRow(
+                rememberVectorPainter(Icons.Rounded.Person),
                 stringResource(R.string.web_login),
                 supporting = stringResource(R.string.settings_web_login_hint),
             ) {
