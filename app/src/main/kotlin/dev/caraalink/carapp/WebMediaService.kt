@@ -38,7 +38,7 @@ abstract class WebMediaService : MediaBrowserService() {
      * does reach the media list and the now-playing card.
      */
     private val icon: Bitmap by lazy {
-        val drawable = runCatching { getDrawable(target.iconRes, theme) }.getOrNull()
+        val drawable = runCatching { resources.getDrawable(target.iconRes, theme) }.getOrNull()
             ?: return@lazy Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val w = drawable.intrinsicWidth.coerceAtLeast(96)
         val h = drawable.intrinsicHeight.coerceAtLeast(96)
