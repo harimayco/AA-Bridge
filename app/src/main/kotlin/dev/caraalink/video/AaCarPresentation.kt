@@ -61,6 +61,8 @@ class AaCarPresentation(
     private var splitLayout: SplitLayout? = null
     private var webHost: FrameLayout? = null
     private var webPane: WebPane? = null
+    private var rootView: FrameLayout? = null
+    private var keyboard: dev.caraalink.web.CarKeyboard? = null
     private var lastDividerAt = 0L
 
     /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
@@ -74,6 +76,7 @@ class AaCarPresentation(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
+        rootView = root
         val area = FrameLayout(context)
         val texture = TextureView(context)
         // The handshake can take a while; say so until the first frame lands instead of showing black.
@@ -240,6 +243,7 @@ class AaCarPresentation(
         val host = webHost ?: return
         if (target == null) {
             split.webVisible = false
+            hideKeyboard()
             webPane?.destroy()
             webPane = null
             host.removeAllViews()
@@ -252,6 +256,7 @@ class AaCarPresentation(
         }
         // Switching destination reuses the host but not the renderer: a fresh WebView is cheaper
         // than one that has been through a page reload and holds two histories.
+        hideKeyboard()
         webPane?.destroy()
         host.removeAllViews()
         val pane = buildPane(target)
@@ -281,7 +286,46 @@ class AaCarPresentation(
         onClose = { closeWeb() },
         onRatio = { share -> splitLayout?.fraction = share },
         onFullWeb = { splitLayout?.fraction = 0f },
+        onKeyboard = { toggleKeyboard() },
+        onEditable = { focused -> if (focused) showKeyboard() else hideKeyboard() },
     )
+
+    private fun toggleKeyboard() {
+        if (keyboard != null) hideKeyboard() else showKeyboard()
+    }
+
+    /**
+     * The keyboard is ours because no input method appears on a virtual display.
+     *
+     * Where it sits is a preference: full width across both panes by default, or confined to the
+     * web pane so the driver can still read Android Auto while typing. Either way it stops short
+     * of the control row instead of covering it.
+     */
+    private fun showKeyboard() {
+        if (keyboard != null) return
+        val pane = webPane ?: return
+        pane.focusPage()
+        val kb = dev.caraalink.web.CarKeyboard(context) { code, meta -> pane.sendKey(code, meta) }
+        val available = rootView?.height ?: 0
+        val h = if (available > 0) minOf(dp(210), available / 2) else dp(190)
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            h,
+            Gravity.BOTTOM,
+        ).apply { bottomMargin = dp(48) }
+        val host: FrameLayout? =
+            if (dev.caraalink.settings.AppSettings.webKeyboardFullWidth(context)) rootView else webHost
+        if (host == null) return
+        host.addView(kb, lp)
+        keyboard = kb
+        webLogger.log("keyboard shown (${if (host === rootView) "full width" else "in pane"})")
+    }
+
+    private fun hideKeyboard() {
+        val kb = keyboard ?: return
+        (kb.parent as? ViewGroup)?.removeView(kb)
+        keyboard = null
+    }
 
     /**
      * The divider's own hit area, wider than the line it draws. Drags are throttled to ~33 Hz:
@@ -319,6 +363,7 @@ class AaCarPresentation(
 
     override fun onStop() {
         main.removeCallbacks(webPerfLog)
+        hideKeyboard()
         webPane?.destroy()
         webPane = null
         webHost?.removeAllViews()

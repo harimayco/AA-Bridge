@@ -40,11 +40,14 @@ class WebPane(
     private val onClose: () -> Unit,
     private val onRatio: (Float) -> Unit,
     private val onFullWeb: () -> Unit,
+    /** The pane does not own the keyboard: the presentation places it, full width or not. */
+    private val onKeyboard: () -> Unit,
+    /** A page element took or lost focus, so the presentation can raise or drop the keyboard. */
+    private val onEditable: (Boolean) -> Unit,
 ) : LinearLayout(context) {
 
     private val web = WebView(context)
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
-    private var keyboard: CarKeyboard? = null
     private var lastAdSeenAt = 0L
     private var lastAdSkipAt = 0L
 
@@ -57,7 +60,7 @@ class WebPane(
     private inner class PageSignal {
         @JavascriptInterface
         fun editable(focused: Boolean) {
-            post { if (focused) showKeyboard() else hideKeyboard() }
+            post { onEditable(focused) }
         }
 
         @JavascriptInterface
@@ -131,7 +134,7 @@ class WebPane(
             LinearLayout.LayoutParams(dp(22), dp(22)).apply { setMargins(0, 0, dp(4), 0) },
         )
         row.addView(button("◀") { goBack() })
-        row.addView(button("⌨") { toggleKeyboard() })
+        row.addView(button("⌨") { onKeyboard() })
         row.addView(button("½") { onRatio(0.5f) })
         row.addView(button("WEB+") { onRatio(0.3f) })
         row.addView(button("⛶") { onFullWeb() })
@@ -286,31 +289,13 @@ class WebPane(
         web.reload()
     }
 
-    fun toggleKeyboard() {
-        if (keyboard != null) {
-            hideKeyboard()
-            return
-        }
+    /** View focus, so key events dispatched by the presentation's keyboard actually land. */
+    fun focusPage() {
         web.requestFocus()
-        showKeyboard()
     }
 
-    private fun showKeyboard() {
-        if (keyboard != null) return
-        val kb = CarKeyboard(context) { code, meta -> sendKey(code, meta) }
-        val h = if (height > 0) minOf(dp(220), height / 2) else dp(200)
-        // Between the page and the control row, so typing never covers either.
-        addView(kb, 1, LayoutParams(MATCH_PARENT, h))
-        keyboard = kb
-    }
-
-    private fun hideKeyboard() {
-        val kb = keyboard ?: return
-        removeView(kb)
-        keyboard = null
-    }
-
-    private fun sendKey(code: Int, metaState: Int) {
+    /** Keys are delivered by the presentation's keyboard into the focused page element. */
+    fun sendKey(code: Int, metaState: Int) {
         val now = android.os.SystemClock.uptimeMillis()
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, metaState))
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))

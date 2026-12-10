@@ -197,4 +197,14 @@ object AppSettings {
      */
     fun webSkipAds(context: Context): Boolean =
         prefs(context).getBoolean("web_skip_ads", true)
+
+    /**
+     * Where the on-screen keyboard sits while typing in the car.
+     *
+     * True (default): full screen width, across both panes -- the widest keys on a screen the
+     * driver is reaching for. False: confined to the web pane, so Android Auto stays fully
+     * visible while typing.
+     */
+    fun webKeyboardFullWidth(context: Context): Boolean =
+        prefs(context).getBoolean("web_keyboard_full", true)
 }

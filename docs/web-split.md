@@ -55,6 +55,12 @@ An input method is never shown on the virtual display the car is looking at, so 
 ours (`CarKeyboard`). It appears when a page element takes focus and disappears when it loses it,
 which is signalled by a single injected document-level listener.
 
+**Where it sits is a setting.** *Full-width keyboard* (Settings -> Advanced -> Web panel, on by
+default) spans the whole car screen across both panes. Turned off, it stays inside the web pane so
+Android Auto remains readable while typing. Either way it stops above the control row instead of
+covering it. The presentation owns the view and places it; the pane only forwards keys into the
+focused page element.
+
 That listener needs one bridge: `AaBridgeHud.editable(boolean)` -- two void methods, no data in,
 no return value. It is the only `addJavascriptInterface` in the app. The worst a hostile page can
 do with it is raise our keyboard. The alternative is polling focus every few hundred milliseconds,
