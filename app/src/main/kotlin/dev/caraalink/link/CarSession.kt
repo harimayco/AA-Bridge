@@ -25,8 +25,6 @@ class CarSession(
     private val accessory: UsbAccessory?,
     /** Wireless sessions hand the running Android Auto session to the next car link instead of closing it. */
     private val keepAndroidAuto: Boolean = false,
-    /** Once a month, a fresh connection shows the support page before Android Auto. */
-    private val showSupportPage: Boolean = false,
     /** Accept the car over the phone's hotspot / a joined Wi-Fi network too, not just Wi-Fi Direct. */
     private val allowLanPeers: Boolean = false,
     private val onEnded: (String) -> Unit,
@@ -446,14 +444,11 @@ class CarSession(
         // First point the car display exists; once per session, since every CONFIG_CAPTURE lands here.
         if (!autoLaunchedAa) {
             autoLaunchedAa = true
-            // Re-checked here: wireless reaches this point seconds after the user may have tapped «دعمت قبل كده».
-            if (showSupportPage && !dev.caraalink.settings.AppSettings.supported(context)) {
-                logger.log("showing the monthly support page before Android Auto")
-                dev.caraalink.settings.AppSettings.setSupportCarPageShownAt(context, System.currentTimeMillis())
-                display.showStatus(CarScreen.SUPPORT)
-            } else {
-                openAndroidAuto()
-            }
+            // Deliberately no support page here. Upstream put a donation page between the
+            // driver and Android Auto on a seven-day timer, which is an interruption while
+            // someone is sitting in a car waiting to drive. The ask still exists on the
+            // phone, where it interrupts nothing.
+            openAndroidAuto()
         }
     }
 
