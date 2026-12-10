@@ -227,11 +227,7 @@ class AaCarPresentation(
         val bar = HudBar(context)
         bar.onBack = { webPane?.goBack() }
         bar.onReload = { webPane?.reload() }
-        bar.onKeyboard = {
-            webPane?.toggleKeyboard()
-            // Getting out of the way while typing; the tab at the bottom brings it back.
-            bar.collapse()
-        }
+        bar.onKeyboard = { webPane?.toggleKeyboard() }
         bar.onRatio = { share -> splitLayout?.fraction = share }
         bar.onFullWeb = { splitLayout?.fraction = 0f }
         bar.onClose = { closeWeb() }
@@ -245,7 +241,7 @@ class AaCarPresentation(
             ).apply { bottomMargin = dp(6) },
         )
         bar.setAvailable(initialWeb != null)
-        initialWeb?.let { bar.setTarget(iconFor(it)) }
+        initialWeb?.let { target -> bar.setTarget(target.iconRes) }
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
         setContentView(root)
     }
@@ -291,8 +287,8 @@ class AaCarPresentation(
         )
         split.webVisible = true
         hudBar?.setAvailable(true)
-        hudBar?.setTarget(iconFor(target))
-        webLogger.log("split open ${target.title}")
+        hudBar?.setTarget(target.iconRes)
+        webLogger.log("split open ${target.title} (bar shown)")
         main.removeCallbacks(webPerfLog)
         main.postDelayed(webPerfLog, 15_000)
     }
@@ -300,11 +296,6 @@ class AaCarPresentation(
     private fun closeWeb() {
         applyWeb(null)
         onWebClosed()
-    }
-
-    private fun iconFor(target: WebTarget): Int = when (target) {
-        WebTarget.YOUTUBE -> dev.caraalink.R.drawable.ic_web_youtube
-        WebTarget.TV -> dev.caraalink.R.drawable.ic_web_tv
     }
 
     /**

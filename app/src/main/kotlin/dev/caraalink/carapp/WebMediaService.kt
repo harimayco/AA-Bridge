@@ -1,5 +1,7 @@
 package dev.caraalink.carapp
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.media.MediaDescription
 import android.media.MediaMetadata
 import android.media.browse.MediaBrowser
@@ -29,6 +31,22 @@ abstract class WebMediaService : MediaBrowserService() {
 
     private lateinit var session: MediaSession
     private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * The tile's own mark, drawn once. Android Auto reads a media app's *package* icon for the
+     * launcher entry, so two tiles from one APK carry the same logo there; this is the copy that
+     * does reach the media list and the now-playing card.
+     */
+    private val icon: Bitmap by lazy {
+        val drawable = runCatching { getDrawable(target.iconRes, theme) }.getOrNull()
+            ?: return@lazy Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val w = drawable.intrinsicWidth.coerceAtLeast(96)
+        val h = drawable.intrinsicHeight.coerceAtLeast(96)
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+            drawable.setBounds(0, 0, w, h)
+            drawable.draw(Canvas(bmp))
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -71,6 +89,7 @@ abstract class WebMediaService : MediaBrowserService() {
             .setMediaId(ITEM_ID)
             .setTitle("${target.title} (split)")
             .setSubtitle("Buka di panel kanan head unit")
+            .setIconBitmap(icon)
             .build()
         result.sendResult(
             mutableListOf(MediaBrowser.MediaItem(description, MediaBrowser.MediaItem.FLAG_PLAYABLE)),
@@ -90,6 +109,7 @@ abstract class WebMediaService : MediaBrowserService() {
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, target.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "AA Bridge")
+                .putBitmap(MediaMetadata.METADATA_KEY_ART, icon)
                 .build(),
         )
         session.setPlaybackState(
