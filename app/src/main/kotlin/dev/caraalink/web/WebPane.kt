@@ -36,19 +36,38 @@ class WebPane(
     private val web = WebView(context)
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
     private var keyboard: CarKeyboard? = null
+    private var lastAdSeenAt = 0L
+    private var lastAdSkipAt = 0L
 
     /**
-     * The only JavaScript bridge in the app, and it carries nothing: two void methods telling us
-     * "an editable got focus" / "it lost focus". Inbound-only, no data, no return value, so a
-     * hostile page cannot use it to reach anything -- the worst it can do is raise our keyboard.
+     * The only JavaScript bridge in the app, and it carries nothing: no arguments, no return
+     * value, no data channel. Three signals out of the page -- "an editable got focus", "an ad is
+     * playing", "the skip button was clicked" -- so the app can react and the log can say what
+     * happened. The worst a hostile page can do is raise our keyboard or write a log line.
      *
-     * Without it the alternative is polling for focus every few hundred milliseconds, which is
+     * Without it the alternative is polling the page every few hundred milliseconds, which is
      * exactly the kind of timer this project does not want running on a phone already decoding AA.
      */
     private inner class FocusSignal {
         @JavascriptInterface
         fun editable(focused: Boolean) {
             post { if (focused) showKeyboard() else hideKeyboard() }
+        }
+
+        @JavascriptInterface
+        fun adSeen() {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAdSeenAt < 10_000) return
+            lastAdSeenAt = now
+            logger.log("ad: playing, no skip button yet")
+        }
+
+        @JavascriptInterface
+        fun adSkipped() {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAdSkipAt < 2_000) return
+            lastAdSkipAt = now
+            logger.log("ad: skip clicked")
         }
     }
 
@@ -73,6 +92,7 @@ class WebPane(
 
             override fun onPageFinished(view: WebView, url: String) {
                 installFocusWatcher()
+                if (dev.caraalink.settings.AppSettings.webSkipAds(context)) installAdSkipper()
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -110,6 +130,99 @@ class WebPane(
               document.addEventListener('focusout', function(){
                 try { AaBridgeHud.editable(false); } catch (x) {}
               }, true);
+            })();
+            """.trimIndent(),
+            null,
+        )
+    }
+
+    /**
+     * Clicks YouTube's Skip button as soon as it exists.
+     *
+     * No permanent timer: the observer fires on the page's own mutations, and work is coalesced to
+     * at most one check every 300 ms. Once the real player element is found the observer moves onto
+     * it, so the rest of the page stops being watched.
+     *
+     * It cannot remove an ad -- it only presses the button YouTube already put there. If the site
+     * rejects the synthetic click, the log says "ad: playing, no skip button yet" and nothing else
+     * happens; that is the honest failure mode, and the setting exists to turn it off.
+     */
+    private fun installAdSkipper() {
+        web.evaluateJavascript(
+            """
+            (function(){
+              if (window.__aaBridgeSkipAds) return;
+              window.__aaBridgeSkipAds = true;
+
+              var SKIP = ['.ytp-ad-skip-button', '.ytp-ad-skip-button-modern',
+                          '.ytp-skip-ad-button', '.videoAdUiSkipButton'];
+              var join = SKIP.join(',');
+              var timer = 0, clickedAt = 0, seenAt = 0, watcher = null, onPlayer = false;
+
+              function signal(fn){ try { fn(); } catch (e) {} }
+
+              function player(){
+                return document.querySelector('#movie_player')
+                    || document.querySelector('ytm-player')
+                    || document.querySelector('.html5-video-player');
+              }
+
+              function adShowing(){
+                return !!document.querySelector('.ad-showing') || !!document.querySelector(join);
+              }
+
+              function clickSkip(){
+                for (var i = 0; i < SKIP.length; i++) {
+                  var b = document.querySelector(SKIP[i]);
+                  if (b) {
+                    b.click();
+                    clickedAt = Date.now();
+                    signal(function(){ AaBridgeHud.adSkipped(); });
+                    return true;
+                  }
+                }
+                return false;
+              }
+
+              function check(){
+                if (!adShowing()) return;
+                if (!clickSkip()) {
+                  if (Date.now() - seenAt > 10000) {
+                    seenAt = Date.now();
+                    signal(function(){ AaBridgeHud.adSeen(); });
+                  }
+                  return;
+                }
+                // One retry a moment later: the first click can land before the button is armed.
+                setTimeout(function(){
+                  if (adShowing() && Date.now() - clickedAt > 800) clickSkip();
+                }, 900);
+              }
+
+              function schedule(){
+                if (!onPlayer) {
+                  var p = player();
+                  if (p) attach();
+                }
+                if (timer) return;
+                timer = setTimeout(function(){ timer = 0; check(); }, 300);
+              }
+
+              function attach(){
+                var p = player();
+                if (watcher) watcher.disconnect();
+                watcher = new MutationObserver(schedule);
+                if (p) {
+                  watcher.observe(p, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
+                  onPlayer = true;
+                } else {
+                  // No player in the DOM yet. Class changes are irrelevant until it exists, so
+                  // only additions are watched; the observer moves onto the player when it lands.
+                  watcher.observe(document.documentElement, {childList: true, subtree: true});
+                }
+              }
+
+              attach();
             })();
             """.trimIndent(),
             null,

@@ -92,6 +92,14 @@
             android:defaultValue="true" />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="Web panel">
+        <SwitchPreferenceCompat
+            android:key="web_skip_ads"
+            android:title="Skip YouTube ads"
+            android:summary="Clicks YouTube's Skip button as soon as it appears, in the YouTube and TV panels. Not an ad blocker: the ad still plays until YouTube offers the button. Turn off if a video starts behaving strangely."
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="Connection">
         <SwitchPreferenceCompat
             android:key="auto_reconnect_usb"

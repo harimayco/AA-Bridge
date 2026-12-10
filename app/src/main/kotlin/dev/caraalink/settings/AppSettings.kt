@@ -187,4 +187,14 @@ object AppSettings {
 
     fun updateAutoCheck(context: Context): Boolean =
         prefs(context).getBoolean("update_auto_check", true)
+
+    /**
+     * Click YouTube's Skip button as soon as it appears, in the car's web pane.
+     *
+     * On by default: this is the panel people actually watch, and an unskipped ad on a head unit
+     * is a hard "nothing is clickable" for as long as it runs. It is not an ad blocker -- the ad
+     * still plays until YouTube offers the button.
+     */
+    fun webSkipAds(context: Context): Boolean =
+        prefs(context).getBoolean("web_skip_ads", true)
 }

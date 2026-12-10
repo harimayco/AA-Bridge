@@ -30,7 +30,11 @@ class WebLoginActivity : AppCompatActivity() {
         web = WebView(this)
         WebProfile.apply(web)
         web.webViewClient = WebViewClient()
-        web.loadUrl(WebTarget.YOUTUBE.url)
+        // Straight to Google's sign-in for YouTube, not the YouTube front page: the whole point of
+        // this screen is the form, and finding the account menu on a phone-sized site is exactly
+        // the friction it exists to remove. `continue` sends the user back to YouTube when done,
+        // and an account that is already signed in is redirected instead of asked twice.
+        web.loadUrl(SIGN_IN)
 
         val hint = TextView(this).apply {
             text = getString(dev.caraalink.R.string.web_login_hint)
@@ -66,5 +70,10 @@ class WebLoginActivity : AppCompatActivity() {
             web.destroy()
         }
         super.onDestroy()
+    }
+
+    private companion object {
+        const val SIGN_IN =
+            "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F"
     }
 }

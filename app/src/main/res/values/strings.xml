@@ -73,7 +73,7 @@
     <string name="settings_about">About</string>
     <string name="settings_advanced">Advanced</string>
     <string name="web_login">Login YouTube</string>
-    <string name="web_login_hint">Login di sini. Panel di layar mobil memakai sesi yang sama.</string>
+    <string name="web_login_hint">Masuk dengan akun Google. Panel di layar mobil memakai sesi yang sama.</string>
     <string name="web_login_done">Selesai</string>
     <string name="settings_web_login_hint">Terbuka dari daftar aplikasi Android Auto</string>
     <string name="help_blank_q">The car screen shows nothing</string>

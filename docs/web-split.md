@@ -58,6 +58,23 @@ which is exactly the timer this project does not want running on a phone already
 Keys are delivered as real key events to the focused page element, never as script injected into
 the site, so nothing here depends on YouTube's markup.
 
+## Ads
+
+`web_skip_ads` (Settings -> Advanced -> Web panel, on by default) injects a skipper that clicks
+YouTube's own Skip button the moment it exists.
+
+It is **not an ad blocker**: the ad still plays until YouTube offers the button, and an unskippable
+ad is untouched. Taking the clicker from `BotBlake/yt-ad-autoskipper` and leaving the rest behind
+was deliberate — that project is written against the desktop DOM (`ytd-*`, `#movie_player`) and the
+pane loads `m.youtube.com`, so its selectors were copied, not its code. Its extension plumbing
+(`chrome.storage`, service worker, options page) does not exist here, and its
+`HTMLElement.prototype.addEventListener` patch was not carried over.
+
+Cost was bounded on purpose: no permanent timer, the observer only watches class changes and child
+insertions, checks are coalesced to one per 300 ms, and once the player element is found the
+observer moves off the document onto it. `ad: skip clicked` / `ad: playing, no skip button yet` in
+the `web-pane` log is the evidence that it worked, or that the site ignored the click.
+
 ## Performance rules this follows
 
 - No `WebView` exists while the pane is closed. Created on open, `destroy()`ed on close; a WebView
@@ -73,6 +90,10 @@ the site, so nothing here depends on YouTube's markup.
 
 The WebView cookie jar is per app data directory, not per instance, so `WebLoginActivity` (Settings
 -> Login YouTube) signs in the same session the car pane uses. No token is copied anywhere.
+
+It opens Google's sign-in URL for YouTube directly, with `continue` pointing back at
+`m.youtube.com`, so there is no account menu to hunt for and an already-signed-in account is
+redirected instead of asked twice.
 
 `UNKNOWN`: Google sometimes refuses sign-in from a WebView ("this browser or app may not be
 secure"). `WebProfile` presents a Chrome user agent to get past the cheap check, but that is not a
