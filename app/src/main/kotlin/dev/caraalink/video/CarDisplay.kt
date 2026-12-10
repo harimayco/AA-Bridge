@@ -84,6 +84,22 @@ class CarDisplay(
     private var aaOnSurface: ((Surface?) -> Unit)? = null
     private var aaOnTouch: ((pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit)? = null
 
+    /** Kept here, not in the presentation, so a rebuilt presentation reopens the same page. */
+    private var webTarget: dev.caraalink.web.WebTarget? = null
+
+    /** Opens the web pane beside AA. Does not rebuild the presentation, so AA keeps its surface. */
+    fun openWeb(target: dev.caraalink.web.WebTarget) = main.post {
+        webTarget = target
+        val aa = presentation as? AaCarPresentation
+        if (aa != null) aa.showWeb(target) else showCurrent()
+        logger.log("web split: ${target.title}")
+    }
+
+    fun closeWeb() = main.post {
+        webTarget = null
+        (presentation as? AaCarPresentation)?.showWeb(null)
+    }
+
     private fun showCurrent() {
         val display = carDisplay?.display ?: return
         presentation?.dismiss()
@@ -108,6 +124,8 @@ class CarDisplay(
             context, display, w, h, wm, hm,
             onSurface = { s -> aaOnSurface?.invoke(s) },
             onTouch = { pointers, actionIndex, action -> aaOnTouch?.invoke(pointers, actionIndex, action) },
+            initialWeb = webTarget,
+            onWebClosed = { webTarget = null },
         )
     }
 
@@ -125,6 +143,7 @@ class CarDisplay(
     fun redraw() = main.post { presentation?.window?.decorView?.invalidate() }
 
     fun release() = main.post {
+        webTarget = null
         presentation?.dismiss()
         presentation = null
         carDisplay?.release()

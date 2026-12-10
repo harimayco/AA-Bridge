@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
@@ -16,6 +17,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import dev.caraalink.web.SplitLayout
+import dev.caraalink.web.WebPane
+import dev.caraalink.web.WebTarget
 
 /**
  * Car-side view for a live Android Auto session: the decoded video,
@@ -44,10 +48,27 @@ class AaCarPresentation(
     private val heightMargin: Int = 0,
     private val onSurface: (Surface?) -> Unit,
     private val onTouch: (pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit,
+    /** Right-hand pane to open straight away, or null for AA filling the screen. */
+    private val initialWeb: WebTarget? = null,
+    /** Called when the user closes the web pane from inside it, so the caller can forget it. */
+    private val onWebClosed: () -> Unit = {},
 ) : Presentation(context, display) {
 
     private var surface: Surface? = null
     private val touchLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "aa-touch")
+    private val webLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "car-web")
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var splitLayout: SplitLayout? = null
+    private var webHost: FrameLayout? = null
+    private var webPane: WebPane? = null
+    private var lastDividerAt = 0L
+
+    /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
+    private val webPerfLog = object : Runnable {
+        override fun run() {
+            webLogger.log("web split 15s: ${dev.caraalink.diagnostics.PerfStats.summary()}")
+        }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,10 +185,135 @@ class AaCarPresentation(
                 texture.post { texture.layoutParams = lp }
             }
         }
-        root.addView(area, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(starting, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The AA pane stays exactly as it was; the split is a container around it that can also
+        // hold a web pane. With no web pane the split lays AA out at full width and costs one
+        // measure pass -- no extra views, no WebView instance.
+        val split = SplitLayout(context)
+        splitLayout = split
+        split.addView(area, ViewGroup.LayoutParams(0, 0))
+        split.addView(buildDivider(), ViewGroup.LayoutParams(0, 0))
+        val host = FrameLayout(context)
+        webHost = host
+        split.addView(host, ViewGroup.LayoutParams(0, 0))
+        initialWeb?.let { target ->
+            val pane = WebPane(context, target) { closeWeb() }
+            webPane = pane
+            host.addView(
+                pane,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            split.webVisible = true
+            main.postDelayed(webPerfLog, 15_000)
+        }
+        area.addView(
+            starting,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        root.addView(
+            split,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
         setContentView(root)
+    }
+
+    /**
+     * Opens, replaces or (with null) closes the right-hand pane.
+     *
+     * Deliberately does NOT rebuild the presentation: dismissing it would tear down the AA
+     * surface and restart the decoder, which is a visible black flash and a dropped GOP for a
+     * change that is only a layout.
+     */
+    fun showWeb(target: WebTarget?) = main.post { applyWeb(target) }
+
+    private fun applyWeb(target: WebTarget?) {
+        val split = splitLayout ?: return
+        val host = webHost ?: return
+        if (target == null) {
+            split.webVisible = false
+            webPane?.destroy()
+            webPane = null
+            host.removeAllViews()
+            main.removeCallbacks(webPerfLog)
+            return
+        }
+        if (webPane?.target == target) {
+            split.webVisible = true
+            return
+        }
+        // Switching destination reuses the host but not the renderer: a fresh WebView is cheaper
+        // than one that has been through a page reload and holds two histories.
+        webPane?.destroy()
+        host.removeAllViews()
+        val pane = WebPane(context, target) { closeWeb() }
+        webPane = pane
+        host.addView(
+            pane,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        split.webVisible = true
+        webLogger.log("split open ${target.title}")
+        main.removeCallbacks(webPerfLog)
+        main.postDelayed(webPerfLog, 15_000)
+    }
+
+    private fun closeWeb() {
+        applyWeb(null)
+        onWebClosed()
+    }
+
+    /**
+     * The divider's own hit area, wider than the line it draws. Drags are throttled to ~33 Hz:
+     * a move event per frame would relayout the AA pane (and rescale its TextureView) faster
+     * than the encoder can send frames, for no visible gain.
+     */
+    private fun buildDivider(): View {
+        val holder = FrameLayout(context).apply { setBackgroundColor(Color.parseColor("#12000000")) }
+        val line = View(context).apply { setBackgroundColor(Color.parseColor("#66FFFFFF")) }
+        holder.addView(
+            line,
+            FrameLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
+        )
+        holder.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> true
+                MotionEvent.ACTION_MOVE -> {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastDividerAt >= 30) {
+                        lastDividerAt = now
+                        val split = splitLayout
+                        if (split != null) {
+                            val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+                            val aaWidth = split.getChildAt(0).width
+                            split.fraction = (aaWidth + ev.x) / usable.toFloat()
+                        }
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+        return holder
+    }
+
+    override fun onStop() {
+        main.removeCallbacks(webPerfLog)
+        webPane?.destroy()
+        webPane = null
+        webHost?.removeAllViews()
+        super.onStop()
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(

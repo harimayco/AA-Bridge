@@ -41,6 +41,15 @@ class CarSession(
     private val features = CarFeatures(context)
     private val display = CarDisplay(context, onOpenAa = { openAndroidAuto() })
 
+    init {
+        // The YouTube / TV tiles Android Auto offers are separate components in this same
+        // process; this is the only route they have to the presentation on the car's screen.
+        dev.caraalink.web.WebLauncherBus.attach(
+            onOpen = { target -> display.openWeb(target) },
+            onClose = { display.closeWeb() },
+        )
+    }
+
     /** The driver left Android Auto on purpose; stay on Closed until they tap to reopen. */
     private fun closeAa() {
         aaWatchdog.removeCallbacksAndMessages(null)
@@ -115,6 +124,7 @@ class CarSession(
     private fun release() {
         released = true
         aaWatchdog.removeCallbacksAndMessages(null)
+        dev.caraalink.web.WebLauncherBus.detach()
         pollThread?.interrupt()
         pollThread = null
         AndroidAutoServer.cancelNeedsTap(context)
