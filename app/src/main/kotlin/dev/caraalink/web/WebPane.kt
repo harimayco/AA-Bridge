@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.JavascriptInterface
@@ -89,6 +90,19 @@ class WebPane(
             if (now - lastAdProbeAt < 3_000) return
             lastAdProbeAt = now
             logger.log("ad-probe: $signature")
+        }
+
+        /**
+         * Taps the Skip button at its own coordinates.
+         *
+         * `element.click()` from script does not work: YouTube checks `event.isTrusted`, which no
+         * script can forge, and the ad keeps playing -- verified live against a real pre-roll.
+         * A MotionEvent pushed into the WebView goes through Chromium's input pipeline instead, so
+         * it is a trusted tap and the button acts on it, exactly as a finger would.
+         */
+        @JavascriptInterface
+        fun adSkipAt(x: Float, y: Float) {
+            post { tapAt(x, y) }
         }
     }
 
@@ -273,12 +287,22 @@ class WebPane(
               function clickSkip(){
                 for (var i = 0; i < SKIP.length; i++) {
                   var b = document.querySelector(SKIP[i]);
-                  if (b) {
-                    b.click();
-                    clickedAt = Date.now();
-                    signal(function(){ AaBridgeHud.adSkipped(); });
+                  if (!b) continue;
+                  clickedAt = Date.now();
+                  var r = b.getBoundingClientRect();
+                  if (r.width > 2 && r.height > 2) {
+                    // A script click is ignored by YouTube (isTrusted). Hand the button's own
+                    // coordinates to the app so it can send a real tap through the WebView.
+                    var dpr = window.devicePixelRatio || 1;
+                    var cx = (r.left + r.width / 2) * dpr;
+                    var cy = (r.top + r.height / 2) * dpr;
+                    signal(function(){ AaBridgeHud.adSkipAt(cx, cy); });
                     return true;
                   }
+                  // No usable box to tap: fall back to the script click.
+                  b.click();
+                  signal(function(){ AaBridgeHud.adSkipped(); });
+                  return true;
                 }
                 return false;
               }
@@ -343,6 +367,25 @@ class WebPane(
         val now = android.os.SystemClock.uptimeMillis()
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, metaState))
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))
+    }
+
+    /** Down then up at a point inside the page, so the WebView sees a normal tap. */
+    private fun tapAt(x: Float, y: Float) {
+        if (x < 0f || y < 0f || x > web.width || y > web.height) {
+            logger.log("ad: skip point ${x.toInt()},${y.toInt()} outside the pane")
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        web.dispatchTouchEvent(down)
+        down.recycle()
+        web.postDelayed({
+            val upAt = android.os.SystemClock.uptimeMillis()
+            val up = MotionEvent.obtain(now, upAt, MotionEvent.ACTION_UP, x, y, 0)
+            web.dispatchTouchEvent(up)
+            up.recycle()
+            logger.log("ad: skip tapped at ${x.toInt()},${y.toInt()}")
+        }, 60)
     }
 
     fun destroy() {
