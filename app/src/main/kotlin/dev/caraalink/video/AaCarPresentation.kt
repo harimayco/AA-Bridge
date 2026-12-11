@@ -73,7 +73,12 @@ class AaCarPresentation(
     private var fullscreenView: android.view.View? = null
     private var fullscreenCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
     private var fractionBeforeFullscreen = 0.5f
-    private var lastDividerAt = 0L
+    private var dragLine: View? = null
+    private var dragFraction = 0.5f
+
+    /** A drag never squashes a pane to nothing; presets may still go all the way. */
+    private val minDrag = 0.12f
+    private val maxDrag = 0.88f
 
     /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
     private val webPerfLog = object : Runnable {
@@ -278,6 +283,16 @@ class AaCarPresentation(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+
+        // The line that follows the finger while the divider is dragged. Nothing is resized until
+        // the finger lifts, so a drag costs no layout passes and cannot make AA stutter.
+        val line = View(context).apply {
+            setBackgroundColor(Color.parseColor("#FF8FD3D0"))
+            elevation = dp(12).toFloat()
+            visibility = View.GONE
+        }
+        dragLine = line
+        root.addView(line, FrameLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT))
 
         // One dock, one sheet. Everything the split can do lives here instead of in a strip of
         // small buttons that had to fit a narrow pane and never did.
@@ -558,39 +573,64 @@ class AaCarPresentation(
      * than the encoder can send frames, for no visible gain.
      */
     private fun buildDivider(): View {
-        val holder = FrameLayout(context).apply { setBackgroundColor(Color.parseColor("#12000000")) }
-        val line = View(context).apply { setBackgroundColor(Color.parseColor("#66FFFFFF")) }
+        val holder = FrameLayout(context).apply { setBackgroundColor(Color.parseColor("#22000000")) }
+        // A hairline plus a centred knob: on a head unit the grab target has to look grabbable,
+        // not like a seam between two panes.
+        val line = View(context).apply { setBackgroundColor(Color.parseColor("#668FD3D0")) }
         holder.addView(
             line,
-            FrameLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
+            FrameLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
         )
+        val knob = View(context).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#FF8FD3D0"))
+            }
+        }
+        holder.addView(knob, FrameLayout.LayoutParams(dp(10), dp(56), Gravity.CENTER))
         holder.setOnTouchListener { _, ev ->
+            val split = splitLayout ?: return@setOnTouchListener false
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> true
-                MotionEvent.ACTION_MOVE -> {
-                    val now = SystemClock.uptimeMillis()
-                    if (now - lastDividerAt >= 30) {
-                        lastDividerAt = now
-                        val split = splitLayout
-                        if (split != null) {
-                            val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
-                            val aaWidth = split.getChildAt(0).width
-                            split.fraction = (aaWidth + ev.x) / usable.toFloat()
-                        }
-                    }
+                MotionEvent.ACTION_DOWN -> {
+                    dragFraction = split.fraction.coerceIn(minDrag, maxDrag)
+                    showDragLine(dragFraction)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    splitLayout?.let {
-                        dev.caraalink.settings.AppSettings.setSplitFraction(context, it.fraction)
-                    }
+                MotionEvent.ACTION_MOVE -> {
+                    // Only the line moves while the finger is down. Resizing the panes live meant a
+                    // layout pass for AA, the WebView and the encoder on every move, which is what
+                    // made dragging feel heavy and imprecise.
+                    val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+                    val aaWidth = split.getChildAt(0).width
+                    dragFraction = ((aaWidth + ev.x) / usable.toFloat()).coerceIn(minDrag, maxDrag)
+                    showDragLine(dragFraction)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    hideDragLine()
+                    // One relayout, once, after the driver has decided.
+                    split.fraction = dragFraction
+                    dev.caraalink.settings.AppSettings.setSplitFraction(context, split.fraction)
                     scheduleSplitSettle()
                     true
                 }
-                else -> true
+                else -> false
             }
         }
         return holder
+    }
+
+    private fun showDragLine(fraction: Float) {
+        val split = splitLayout ?: return
+        val line = dragLine ?: return
+        val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+        line.visibility = View.VISIBLE
+        line.x = usable * fraction + (dp(SplitLayout.DIVIDER_DP) - dp(3)) / 2f
+    }
+
+    private fun hideDragLine() {
+        dragLine?.visibility = View.GONE
     }
 
     override fun onStop() {

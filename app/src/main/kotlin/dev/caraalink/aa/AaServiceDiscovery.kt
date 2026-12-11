@@ -146,6 +146,36 @@ object AaServiceDiscovery {
      * relative to the phone. Declaring the phone's own real density instead
      * makes the preview look like a normal-sized app on it.
      */
+    /**
+     * The resolution Android Auto should render at for a split pane of this size.
+     *
+     * Shared by the handshake and by the reconnect decision, so "would this drag change anything?"
+     * is answered with the same rule that actually picks the resolution.
+     */
+    fun resolutionForPane(context: Context, paneWidth: Int, paneHeight: Int): AaResolution {
+        val paneAspect = paneWidth.toFloat() / paneHeight.coerceAtLeast(1)
+        val forcedLandscape = AppSettings.aaSplitLayout(context) == "landscape"
+        val portrait = if (forcedLandscape) {
+            false
+        } else {
+            // The crossover is ~1.17: the midpoint between 16:9 and 9:16. A 4% dead band keeps a
+            // divider parked near that ratio from flipping Android Auto's whole layout back and
+            // forth -- each flip changes the resolution and costs a reconnect.
+            val crossover = 1.171f
+            val band = 1.04f
+            when {
+                paneAspect <= crossover / band -> true
+                paneAspect >= crossover * band -> false
+                else -> dev.caraalink.aa.AaSplitTarget.lastPortraitLayout ?: (paneHeight > paneWidth)
+            }
+        }
+        dev.caraalink.aa.AaSplitTarget.lastPortraitLayout = portrait
+        return AaResolution.values()
+            .filter { (it.height > it.width) == portrait }
+            .minByOrNull { kotlin.math.abs(it.width.toFloat() / it.height - paneAspect) }
+            ?: if (portrait) AaResolution.R720X1280 else AaResolution.R1280X720
+    }
+
     fun configFromSettings(context: Context, preview: Boolean = false): Config {
         // Car orientation/resolution settings (and CarScreenInfo, which only
         // ever reflects the last REAL car connected) describe the car's own
@@ -209,26 +239,7 @@ object AaServiceDiscovery {
         val fromSplit = paneW > 0 && paneH > 0 && !preview &&
             (panelAspect <= 0f || kotlin.math.abs(paneAspect - panelAspect) > 0.05f)
         val resolution = if (fromSplit) {
-            val forcedLandscape = AppSettings.aaSplitLayout(context) == "landscape"
-            val portrait = if (forcedLandscape) {
-                false
-            } else {
-                // The crossover is ~1.17: the midpoint between 16:9 and 9:16. A 4% dead band keeps
-                // a divider parked near that ratio from flipping Android Auto's whole layout back
-                // and forth -- each flip changes the resolution and costs a reconnect.
-                val crossover = 1.171f
-                val band = 1.04f
-                when {
-                    paneAspect <= crossover / band -> true
-                    paneAspect >= crossover * band -> false
-                    else -> dev.caraalink.aa.AaSplitTarget.lastPortraitLayout ?: (paneH > paneW)
-                }
-            }
-            dev.caraalink.aa.AaSplitTarget.lastPortraitLayout = portrait
-            AaResolution.values()
-                .filter { (it.height > it.width) == portrait }
-                .minByOrNull { kotlin.math.abs(it.width.toFloat() / it.height - paneAspect) }
-                ?: baseResolution
+            resolutionForPane(context, paneW, paneH)
         } else {
             dev.caraalink.aa.AaSplitTarget.lastPortraitLayout = null
             baseResolution

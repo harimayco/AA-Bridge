@@ -48,6 +48,7 @@ class CarSession(
         dev.caraalink.web.WebLauncherBus.attach(
             onOpen = { target -> display.openWeb(target) },
             onClose = { display.closeWeb() },
+            current = { display.currentWebTarget() },
         )
     }
 
@@ -424,12 +425,15 @@ class CarSession(
                     logger.log("split closed -- reconnecting AA at full panel")
                     reconnectAaKeepingDisplay()
                 }
-            } else if (dev.caraalink.aa.AaSplitTarget.shouldReconnect(width, height)) {
-                logger.log(
-                    "split settled ${width}x$height -- reconnecting AA " +
-                        "(#${dev.caraalink.aa.AaSplitTarget.reconnects})",
-                )
-                reconnectAaKeepingDisplay()
+            } else {
+                val desired = dev.caraalink.aa.AaServiceDiscovery.resolutionForPane(context, width, height)
+                if (dev.caraalink.aa.AaSplitTarget.shouldApply(desired, width, height)) {
+                    logger.log(
+                        "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
+                            "-- reconnecting AA (#${dev.caraalink.aa.AaSplitTarget.reconnects})",
+                    )
+                    reconnectAaKeepingDisplay()
+                }
             }
         }
         val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)

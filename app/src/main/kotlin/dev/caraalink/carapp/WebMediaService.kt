@@ -67,8 +67,8 @@ abstract class WebMediaService : MediaBrowserService() {
                     MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
             )
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() = openSplit()
-                override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = openSplit()
+                override fun onPlay() = openSplit(auto = false)
+                override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = openSplit(auto = false)
                 override fun onPause() = WebLauncherBus.requestClose()
                 override fun onStop() = WebLauncherBus.requestClose()
             })
@@ -101,7 +101,7 @@ abstract class WebMediaService : MediaBrowserService() {
         // Android Auto asks for the root's children when the driver opens the app. Opening the
         // split here means it is already on screen, instead of showing a one-item list that
         // needs a second tap to do anything.
-        openSplit()
+        openSplit(auto = true)
         val builder = MediaDescription.Builder()
             .setMediaId(ITEM_ID)
             .setTitle("${target.title} (split)")
@@ -114,7 +114,7 @@ abstract class WebMediaService : MediaBrowserService() {
         )
     }
 
-    private fun openSplit() {
+    private fun openSplit(auto: Boolean) {
         // Only Android Auto may put something on the car's screen. Any other app on the phone can
         // bind this service, and without this check it could open the split at will.
         val client = clientPackage
@@ -124,7 +124,7 @@ abstract class WebMediaService : MediaBrowserService() {
         }
         // onLoadChildren arrives on a binder thread; MediaSession wants the main one.
         main.post {
-            WebLauncherBus.request(target)
+            if (auto) WebLauncherBus.requestAuto(target) else WebLauncherBus.request(target)
             publish(PlaybackState.STATE_PLAYING)
         }
     }
