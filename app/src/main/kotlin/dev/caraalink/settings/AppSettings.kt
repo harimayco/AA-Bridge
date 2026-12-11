@@ -187,4 +187,59 @@ object AppSettings {
 
     fun updateAutoCheck(context: Context): Boolean =
         prefs(context).getBoolean("update_auto_check", true)
+
+    /**
+     * Click YouTube's Skip button as soon as it appears, in the car's web pane.
+     *
+     * On by default: this is the panel people actually watch, and an unskipped ad on a head unit
+     * is a hard "nothing is clickable" for as long as it runs. It is not an ad blocker -- the ad
+     * still plays until YouTube offers the button.
+     */
+    fun webSkipAds(context: Context): Boolean =
+        prefs(context).getBoolean("web_skip_ads", true)
+
+    /**
+     * Where the on-screen keyboard sits while typing in the car.
+     *
+     * True (default): full screen width, across both panes -- the widest keys on a screen the
+     * driver is reaching for. False: confined to the web pane, so Android Auto stays fully
+     * visible while typing.
+     */
+    fun webKeyboardFullWidth(context: Context): Boolean =
+        prefs(context).getBoolean("web_keyboard_full", true)
+
+    /** Where the draggable dock was left, as a fraction of the car screen. */
+    fun dockX(context: Context): Float = prefs(context).getFloat("dock_x", 0.94f)
+
+    fun dockY(context: Context): Float = prefs(context).getFloat("dock_y", 0.90f)
+
+    fun setDockPosition(context: Context, x: Float, y: Float) {
+        prefs(context).edit().putFloat("dock_x", x).putFloat("dock_y", y).apply()
+    }
+
+    fun dockHidden(context: Context): Boolean = prefs(context).getBoolean("dock_hidden", false)
+
+    fun setDockHidden(context: Context, hidden: Boolean) {
+        prefs(context).edit().putBoolean("dock_hidden", hidden).apply()
+    }
+
+    /** Minimised, not gone: the dock shrinks to a small tab that is still tappable. */
+    fun dockMinimized(context: Context): Boolean = prefs(context).getBoolean("dock_minimized", false)
+
+    fun setDockMinimized(context: Context, minimized: Boolean) {
+        prefs(context).edit().putBoolean("dock_minimized", minimized).apply()
+    }
+
+    /** Ratio and side of the split, remembered per phone so it opens the way it was left. */
+    fun splitFraction(context: Context): Float = prefs(context).getFloat("split_fraction", 0.55f)
+
+    fun setSplitFraction(context: Context, value: Float) {
+        prefs(context).edit().putFloat("split_fraction", value).apply()
+    }
+
+    fun splitWebFirst(context: Context): Boolean = prefs(context).getBoolean("split_web_first", false)
+
+    fun setSplitWebFirst(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("split_web_first", value).apply()
+    }
 }

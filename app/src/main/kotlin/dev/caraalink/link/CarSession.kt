@@ -25,8 +25,6 @@ class CarSession(
     private val accessory: UsbAccessory?,
     /** Wireless sessions hand the running Android Auto session to the next car link instead of closing it. */
     private val keepAndroidAuto: Boolean = false,
-    /** Once a month, a fresh connection shows the support page before Android Auto. */
-    private val showSupportPage: Boolean = false,
     /** Accept the car over the phone's hotspot / a joined Wi-Fi network too, not just Wi-Fi Direct. */
     private val allowLanPeers: Boolean = false,
     private val onEnded: (String) -> Unit,
@@ -40,6 +38,15 @@ class CarSession(
     private var pxc: PxcChannel? = null
     private val features = CarFeatures(context)
     private val display = CarDisplay(context, onOpenAa = { openAndroidAuto() })
+
+    init {
+        // The YouTube / TV tiles Android Auto offers are separate components in this same
+        // process; this is the only route they have to the presentation on the car's screen.
+        dev.caraalink.web.WebLauncherBus.attach(
+            onOpen = { target -> display.openWeb(target) },
+            onClose = { display.closeWeb() },
+        )
+    }
 
     /** The driver left Android Auto on purpose; stay on Closed until they tap to reopen. */
     private fun closeAa() {
@@ -115,10 +122,12 @@ class CarSession(
     private fun release() {
         released = true
         aaWatchdog.removeCallbacksAndMessages(null)
+        dev.caraalink.web.WebLauncherBus.detach()
         pollThread?.interrupt()
         pollThread = null
         AndroidAutoServer.cancelNeedsTap(context)
         dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged = null
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled = null
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
         if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
@@ -203,6 +212,53 @@ class CarSession(
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var pollThread: Thread? = null
+
+    /**
+     * Reconnects AA without touching what is on the car's screen.
+     *
+     * AA resolves its video size once per handshake, so a split resize needs a new session. The
+     * full [openAndroidAuto] path is wrong for that: it shows the Starting page and rebuilds the
+     * presentation, which takes the web pane with it and reloads the page. Here the presentation
+     * stays, the AA surface is reused and only the decoder is replaced -- so the only thing that
+     * changes is the picture inside the AA pane.
+     */
+    private fun reconnectAaKeepingDisplay() {
+        aaWatchdog.removeCallbacks(aaWatchdogTick)
+        dev.caraalink.aa.AaSessionProbe.active?.stop()
+        aaDecoder?.stop()
+        aaDecoder = null
+        main.postDelayed({
+            if (released) return@postDelayed
+            val surface = display.currentAaSurface()
+            if (surface == null) {
+                // Nothing on screen to decode into yet; the normal open path is the right one.
+                openAndroidAuto()
+                return@postDelayed
+            }
+            val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
+            display.updateAaVideo(
+                config.resolution.width,
+                config.resolution.height,
+                config.widthMargin,
+                config.heightMargin,
+            )
+            val probe = dev.caraalink.aa.AaSessionProbe(context)
+            probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
+            probe.onGaveUp = { main.post { onAaNotResponding() } }
+            probe.start()
+            val decoder = dev.caraalink.aa.AaVideoDecoder(
+                config.resolution.width,
+                config.resolution.height,
+            )
+            decoder.start(surface)
+            aaDecoder = decoder
+            probe.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+            aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
+            logger.log(
+                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height}",
+            )
+        }, 1200)
+    }
 
     /** Server listening but every handshake failed: tell the driver, keep retrying. */
     private fun onAaNotResponding() {
@@ -354,6 +410,24 @@ class CarSession(
             // A warm restart needs a moment for gearhead to tear down the old session.
             aaWatchdog.postDelayed({ if (mayAutoOpenAa(released, display.screen)) openAndroidAuto() }, 1500)
         }
+        // The split settled on a new pane size, or was closed (0,0). AA cannot renegotiate its
+        // resolution mid-session, so the session reconnects once per settled layout -- never per
+        // drag frame, and never twice for the same size.
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled = { width, height ->
+            if (width <= 0 || height <= 0) {
+                if (dev.caraalink.aa.AaSplitTarget.active) {
+                    dev.caraalink.aa.AaSplitTarget.clear()
+                    logger.log("split closed -- reconnecting AA at full panel")
+                    reconnectAaKeepingDisplay()
+                }
+            } else if (dev.caraalink.aa.AaSplitTarget.shouldReconnect(width, height)) {
+                logger.log(
+                    "split settled ${width}x$height -- reconnecting AA " +
+                        "(#${dev.caraalink.aa.AaSplitTarget.reconnects})",
+                )
+                reconnectAaKeepingDisplay()
+            }
+        }
         val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
         val fillMode = dev.caraalink.settings.AppSettings.aaFillMode(context)
         logger.log(
@@ -436,14 +510,11 @@ class CarSession(
         // First point the car display exists; once per session, since every CONFIG_CAPTURE lands here.
         if (!autoLaunchedAa) {
             autoLaunchedAa = true
-            // Re-checked here: wireless reaches this point seconds after the user may have tapped «دعمت قبل كده».
-            if (showSupportPage && !dev.caraalink.settings.AppSettings.supported(context)) {
-                logger.log("showing the monthly support page before Android Auto")
-                dev.caraalink.settings.AppSettings.setSupportCarPageShownAt(context, System.currentTimeMillis())
-                display.showStatus(CarScreen.SUPPORT)
-            } else {
-                openAndroidAuto()
-            }
+            // Deliberately no support page here. Upstream put a donation page between the
+            // driver and Android Auto on a seven-day timer, which is an interruption while
+            // someone is sitting in a car waiting to drive. The ask still exists on the
+            // phone, where it interrupts nothing.
+            openAndroidAuto()
         }
     }
 

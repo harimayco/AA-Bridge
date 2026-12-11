@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
@@ -16,6 +17,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import dev.caraalink.web.SplitLayout
+import dev.caraalink.web.WebPane
+import dev.caraalink.web.WebTarget
 
 /**
  * Car-side view for a live Android Auto session: the decoded video,
@@ -26,8 +30,8 @@ import android.widget.TextView
 class AaCarPresentation(
     context: Context,
     display: Display,
-    private val videoWidth: Int,
-    private val videoHeight: Int,
+    private var videoWidth: Int,
+    private var videoHeight: Int,
     /**
      * What we told AA to pad the frame with (see AaServiceDiscovery's
      * autoMargin()) -- confirmed from mrmees/open-android-auto's own docs
@@ -40,21 +44,78 @@ class AaCarPresentation(
      * extra black space reported live. Zero when autoCrop/margins aren't
      * in use (e.g. FILL mode, which sends no margin at all).
      */
-    private val widthMargin: Int = 0,
-    private val heightMargin: Int = 0,
+    private var widthMargin: Int = 0,
+    private var heightMargin: Int = 0,
     private val onSurface: (Surface?) -> Unit,
     private val onTouch: (pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit,
+    /** Right-hand pane to open straight away, or null for AA filling the screen. */
+    private val initialWeb: WebTarget? = null,
+    /** Called when the user closes the web pane from inside it, so the caller can forget it. */
+    private val onWebClosed: () -> Unit = {},
+    /** Asks the owner (CarDisplay) to open a target, so the choice survives a rebuilt presentation. */
+    private val onRequestWeb: (WebTarget) -> Unit = {},
 ) : Presentation(context, display) {
 
     private var surface: Surface? = null
+    private var textureRef: TextureView? = null
+    private var areaRef: FrameLayout? = null
     private val touchLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "aa-touch")
+    private val webLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "car-web")
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var splitLayout: SplitLayout? = null
+    private var webHost: FrameLayout? = null
+    private var webPane: WebPane? = null
+    private var rootView: FrameLayout? = null
+    private var keyboard: dev.caraalink.web.CarKeyboard? = null
+    private var dock: dev.caraalink.web.CarDock? = null
+    private var sheet: dev.caraalink.web.AppSheet? = null
+    private var lastTarget: WebTarget? = null
+    private var fullscreenView: android.view.View? = null
+    private var fullscreenCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
+    private var fractionBeforeFullscreen = 0.5f
+    private var lastDividerAt = 0L
+
+    /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
+    private val webPerfLog = object : Runnable {
+        override fun run() {
+            webLogger.log("web split 15s: ${dev.caraalink.diagnostics.PerfStats.summary()}")
+        }
+    }
+
+    /**
+     * Fires once the split has stopped moving.
+     *
+     * AA cannot change resolution mid-session, so picking up the pane's shape means reconnecting.
+     * Doing that on every drag frame would be a black screen instead of a split, so it waits for
+     * the layout to settle and then reports the pane AA should be laid out for.
+     */
+    private val splitSettle = Runnable {
+        val split = splitLayout ?: return@Runnable
+        if (!split.webVisible) {
+            dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0)
+            return@Runnable
+        }
+        val usable = split.width - dp(SplitLayout.DIVIDER_DP)
+        val height = split.height
+        if (usable <= 0 || height <= 0) return@Runnable
+        val aaWidth = (usable * split.fraction).toInt().coerceAtLeast(1)
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth, height)
+    }
+
+    private fun scheduleSplitSettle() {
+        main.removeCallbacks(splitSettle)
+        main.postDelayed(splitSettle, 900)
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
+        rootView = root
         val area = FrameLayout(context)
+        areaRef = area
         val texture = TextureView(context)
+        textureRef = texture
         // The handshake can take a while; say so until the first frame lands instead of showing black.
         val starting = TextView(context).apply {
             setText(dev.caraalink.R.string.car_starting)
@@ -150,7 +211,11 @@ class AaCarPresentation(
             // exactly as the protocol doc describes.
             val contentWidth = (videoWidth - widthMargin).coerceAtLeast(1)
             val contentHeight = (videoHeight - heightMargin).coerceAtLeast(1)
-            val scale = if (dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL) {
+            // In a split the pane is not 16:9, so fitting leaves bars. Fill (crop) while splitting
+            // so Android Auto uses the whole pane; outside a split the owner's own setting applies.
+            val fill = splitLayout?.webVisible == true ||
+                dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL
+            val scale = if (fill) {
                 maxOf(aw.toFloat() / contentWidth, ah.toFloat() / contentHeight)
             } else {
                 minOf(aw.toFloat() / contentWidth, ah.toFloat() / contentHeight)
@@ -164,10 +229,358 @@ class AaCarPresentation(
                 texture.post { texture.layoutParams = lp }
             }
         }
-        root.addView(area, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(starting, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The AA pane stays exactly as it was; the split is a container around it that can also
+        // hold a web pane. With no web pane the split lays AA out at full width and costs one
+        // measure pass -- no extra views, no WebView instance.
+        val split = SplitLayout(context)
+        splitLayout = split
+        split.fraction = dev.caraalink.settings.AppSettings.splitFraction(context)
+        split.webFirst = dev.caraalink.settings.AppSettings.splitWebFirst(context)
+        split.addView(area, ViewGroup.LayoutParams(0, 0))
+        split.addView(buildDivider(), ViewGroup.LayoutParams(0, 0))
+        val host = FrameLayout(context)
+        webHost = host
+        split.addView(host, ViewGroup.LayoutParams(0, 0))
+        initialWeb?.let { target ->
+            val pane = buildPane(target)
+            webPane = pane
+            host.addView(
+                pane,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            split.webVisible = true
+            main.postDelayed(webPerfLog, 15_000)
+        }
+        area.addView(
+            starting,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        root.addView(
+            split,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        // One dock, one sheet. Everything the split can do lives here instead of in a strip of
+        // small buttons that had to fit a narrow pane and never did.
+        val sheet = dev.caraalink.web.AppSheet(context)
+        sheet.onPick = { target ->
+            onRequestWeb(target)
+            sheet.close()
+        }
+        sheet.onPreset = { share ->
+            applyPreset(share)
+            sheet.close()
+        }
+        sheet.onSwap = {
+            val current = splitLayout
+            if (current != null) {
+                current.webFirst = !current.webFirst
+                dev.caraalink.settings.AppSettings.setSplitWebFirst(context, current.webFirst)
+                scheduleSplitSettle()
+            }
+            sheet.close()
+        }
+        sheet.onKeyboard = {
+            toggleKeyboard()
+            sheet.close()
+        }
+        sheet.onHideDock = {
+            minimizeDock()
+            sheet.close()
+        }
+        sheet.onDismiss = { sheet.close() }
+        this.sheet = sheet
+        root.addView(
+            sheet,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        val dock = dev.caraalink.web.CarDock(context)
+        dock.onOpen = { showSheet() }
+        dock.onMoved = { x, y ->
+            dev.caraalink.settings.AppSettings.setDockPosition(context, x, y)
+        }
+        this.dock = dock
+        root.addView(dock, FrameLayout.LayoutParams(dp(64), dp(64)))
+        // Minimised is not hidden: a small tab stays on screen and a tap brings it back.
+        dock.setMinimized(dev.caraalink.settings.AppSettings.dockMinimized(context))
+        dock.onMinimized = { minimized ->
+            dev.caraalink.settings.AppSettings.setDockMinimized(context, minimized)
+        }
+        root.post {
+            dock.placeWithin(
+                root.width,
+                root.height,
+                dev.caraalink.settings.AppSettings.dockX(context),
+                dev.caraalink.settings.AppSettings.dockY(context),
+            )
+        }
+
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
         setContentView(root)
+    }
+
+    private fun showSheet() {
+        val split = splitLayout ?: return
+        sheet?.open(split.fraction, split.webFirst)
+    }
+
+    /**
+     * 1 = Android Auto only, 0 = web only.
+     *
+     * A ratio chosen with nothing open would be a no-op, so it opens the last target instead --
+     * otherwise the buttons look broken when the pane is closed.
+     */
+    private fun applyPreset(share: Float) {
+        val split = splitLayout ?: return
+        if (share >= 0.999f) {
+            closeWeb()
+            return
+        }
+        if (!split.webVisible) {
+            val target = lastTarget ?: WebTarget.YOUTUBE
+            onRequestWeb(target)
+        }
+        split.fraction = share.coerceIn(0f, 0.999f)
+        dev.caraalink.settings.AppSettings.setSplitFraction(context, split.fraction)
+        scheduleSplitSettle()
+    }
+
+    private fun minimizeDock() {
+        dev.caraalink.settings.AppSettings.setDockMinimized(context, true)
+        dock?.setMinimized(true)
+    }
+
+    /**
+     * HTML5 fullscreen from the page itself.
+     *
+     * The lifted view goes into the web pane's own host, not the screen: fullscreen means "this
+     * page fills the space it was given", not "this page takes over the head unit". Covering the
+     * whole screen would throw away the split the driver chose, and Android Auto with it.
+     */
+    private fun handleHtmlFullscreen(
+        view: android.view.View?,
+        callback: android.webkit.WebChromeClient.CustomViewCallback?,
+    ) {
+        val host = webHost ?: return
+        if (view == null) {
+            fullscreenView?.let { host.removeView(it) }
+            fullscreenView = null
+            fullscreenCallback = null
+            return
+        }
+        if (fullscreenView != null) return
+        fullscreenView = view
+        fullscreenCallback = callback
+        host.addView(
+            view,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        view.bringToFront()
+    }
+
+    /**
+     * Opens, replaces or (with null) closes the right-hand pane.
+     *
+     * Deliberately does NOT rebuild the presentation: dismissing it would tear down the AA
+     * surface and restart the decoder, which is a visible black flash and a dropped GOP for a
+     * change that is only a layout.
+     */
+    fun showWeb(target: WebTarget?) = main.post { applyWeb(target) }
+
+    /** The surface Android Auto is currently decoded into, or null while the pane is being built. */
+    fun aaSurface(): Surface? = surface
+
+    /**
+     * Applies a newly negotiated AA video size **without rebuilding anything on screen**.
+     *
+     * A reconnect used to dismiss the presentation, which took the web pane with it and reloaded
+     * the page. Only the AA pane needs to change, so its buffer and the layout that scales it are
+     * updated in place and everything else keeps running.
+     */
+    fun updateAaVideo(width: Int, height: Int, widthMarginOrZero: Int, heightMarginOrZero: Int) {
+        videoWidth = width
+        videoHeight = height
+        widthMargin = widthMarginOrZero
+        heightMargin = heightMarginOrZero
+        textureRef?.surfaceTexture?.setDefaultBufferSize(width, height)
+        areaRef?.requestLayout()
+    }
+
+    private fun applyWeb(target: WebTarget?) {
+        val split = splitLayout ?: return
+        val host = webHost ?: return
+        if (target != null) lastTarget = target
+        if (target == null) {
+            split.webVisible = false
+            hideKeyboard()
+            webPane?.destroy()
+            webPane = null
+            host.removeAllViews()
+            main.removeCallbacks(webPerfLog)
+            scheduleSplitSettle()
+            return
+        }
+        if (webPane?.target == target) {
+            split.webVisible = true
+            return
+        }
+        // Switching destination reuses the host but not the renderer: a fresh WebView is cheaper
+        // than one that has been through a page reload and holds two histories.
+        hideKeyboard()
+        webPane?.destroy()
+        host.removeAllViews()
+        val pane = buildPane(target)
+        webPane = pane
+        host.addView(
+            pane,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        split.webVisible = true
+        webLogger.log("split open ${target.title} (controls in pane)")
+        main.removeCallbacks(webPerfLog)
+        main.postDelayed(webPerfLog, 15_000)
+        scheduleSplitSettle()
+    }
+
+    private fun closeWeb() {
+        if (fullscreenView != null) {
+            fullscreenCallback?.onCustomViewHidden()
+            fullscreenView = null
+            fullscreenCallback = null
+        }
+        applyWeb(null)
+        onWebClosed()
+    }
+
+    /** One place that builds the pane, so the first open and later ones wire the same actions. */
+    private fun buildPane(target: WebTarget): WebPane = WebPane(
+        context,
+        target,
+        onClose = { closeWeb() },
+        onFullWeb = {
+            val split = splitLayout
+            if (split != null) {
+                if (split.fraction <= 0.001f) {
+                    split.fraction = fractionBeforeFullscreen
+                } else {
+                    fractionBeforeFullscreen = split.fraction
+                    split.fraction = 0f
+                }
+            }
+        },
+        onEditable = { focused -> if (focused) showKeyboard() else hideKeyboard() },
+        onHtmlFullscreen = { view, callback -> handleHtmlFullscreen(view, callback) },
+    )
+
+    private fun toggleKeyboard() {
+        if (keyboard != null) hideKeyboard() else showKeyboard()
+    }
+
+    /**
+     * The keyboard is ours because no input method appears on a virtual display.
+     *
+     * Where it sits is a preference: full width across both panes by default, or confined to the
+     * web pane so the driver can still read Android Auto while typing. Either way it stops short
+     * of the control row instead of covering it.
+     */
+    private fun showKeyboard() {
+        if (keyboard != null) return
+        val pane = webPane ?: return
+        pane.focusPage()
+        val kb = dev.caraalink.web.CarKeyboard(context) { code, meta -> pane.sendKey(code, meta) }
+        val available = rootView?.height ?: 0
+        // Taller than before on purpose: five rows in 210dp gave ~42dp keys, where a small touch
+        // offset is the difference between the letter you aimed at and the one above it.
+        val h = if (available > 0) minOf(dp(300), available / 2) else dp(260)
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            h,
+            Gravity.BOTTOM,
+        ).apply { bottomMargin = dp(48) }
+        val host: FrameLayout? =
+            if (dev.caraalink.settings.AppSettings.webKeyboardFullWidth(context)) rootView else webHost
+        if (host == null) return
+        host.addView(kb, lp)
+        keyboard = kb
+        webLogger.log("keyboard shown (${if (host === rootView) "full width" else "in pane"})")
+    }
+
+    private fun hideKeyboard() {
+        val kb = keyboard ?: return
+        (kb.parent as? ViewGroup)?.removeView(kb)
+        keyboard = null
+    }
+
+    /**
+     * The divider's own hit area, wider than the line it draws. Drags are throttled to ~33 Hz:
+     * a move event per frame would relayout the AA pane (and rescale its TextureView) faster
+     * than the encoder can send frames, for no visible gain.
+     */
+    private fun buildDivider(): View {
+        val holder = FrameLayout(context).apply { setBackgroundColor(Color.parseColor("#12000000")) }
+        val line = View(context).apply { setBackgroundColor(Color.parseColor("#66FFFFFF")) }
+        holder.addView(
+            line,
+            FrameLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
+        )
+        holder.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> true
+                MotionEvent.ACTION_MOVE -> {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastDividerAt >= 30) {
+                        lastDividerAt = now
+                        val split = splitLayout
+                        if (split != null) {
+                            val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+                            val aaWidth = split.getChildAt(0).width
+                            split.fraction = (aaWidth + ev.x) / usable.toFloat()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    splitLayout?.let {
+                        dev.caraalink.settings.AppSettings.setSplitFraction(context, it.fraction)
+                    }
+                    scheduleSplitSettle()
+                    true
+                }
+                else -> true
+            }
+        }
+        return holder
+    }
+
+    override fun onStop() {
+        main.removeCallbacks(webPerfLog)
+        main.removeCallbacks(splitSettle)
+        hideKeyboard()
+        fullscreenView?.let { rootView?.removeView(it) }
+        fullscreenView = null
+        webPane?.destroy()
+        webPane = null
+        webHost?.removeAllViews()
+        super.onStop()
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(
