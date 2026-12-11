@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.JavascriptInterface
@@ -49,6 +50,7 @@ class WebPane(
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
     private var lastAdSeenAt = 0L
     private var lastAdSkipAt = 0L
+    private var lastAdProbeAt = 0L
 
     /**
      * The only JavaScript bridge in the app, and it carries nothing: no arguments, no return
@@ -76,6 +78,31 @@ class WebPane(
             if (now - lastAdSkipAt < 2_000) return
             lastAdSkipAt = now
             logger.log("ad: skip clicked")
+        }
+
+        /**
+         * The player's DOM shape, reported only when it changes. This is how an ad that our
+         * selectors do not recognise gets diagnosed from a real head unit instead of guessed at.
+         */
+        @JavascriptInterface
+        fun adProbe(signature: String) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAdProbeAt < 3_000) return
+            lastAdProbeAt = now
+            logger.log("ad-probe: $signature")
+        }
+
+        /**
+         * Taps the Skip button at its own coordinates.
+         *
+         * `element.click()` from script does not work: YouTube checks `event.isTrusted`, which no
+         * script can forge, and the ad keeps playing -- verified live against a real pre-roll.
+         * A MotionEvent pushed into the WebView goes through Chromium's input pipeline instead, so
+         * it is a trusted tap and the button acts on it, exactly as a finger would.
+         */
+        @JavascriptInterface
+        fun adSkipAt(x: Float, y: Float) {
+            post { tapAt(x, y) }
         }
     }
 
@@ -205,6 +232,7 @@ class WebPane(
      * It cannot remove an ad -- only press the button YouTube already put there.
      */
     private fun installAdSkipper() {
+        logger.log("ad skipper installed")
         web.evaluateJavascript(
             """
             (function(){
@@ -212,71 +240,82 @@ class WebPane(
               window.__aaBridgeSkipAds = true;
 
               var SKIP = ['.ytp-ad-skip-button', '.ytp-ad-skip-button-modern',
-                          '.ytp-skip-ad-button', '.videoAdUiSkipButton'];
+                          '.ytp-skip-ad-button', '.videoAdUiSkipButton',
+                          '.ytp-ad-skip-button-slot button'];
               var join = SKIP.join(',');
-              var timer = 0, clickedAt = 0, seenAt = 0, watcher = null, onPlayer = false;
+              var lastSig = '', sigAt = 0, clickedAt = 0, seenAt = 0;
 
               function signal(fn){ try { fn(); } catch (e) {} }
 
-              function player(){
-                return document.querySelector('#movie_player')
-                    || document.querySelector('ytm-player')
-                    || document.querySelector('.html5-video-player');
+              function adShowing(){
+                return !!document.querySelector('.ad-showing')
+                    || !!document.querySelector(join)
+                    || !!document.querySelector('.ytp-ad-player-overlay');
               }
 
-              function adShowing(){
-                return !!document.querySelector('.ad-showing') || !!document.querySelector(join);
+              // The player's shape, so an ad our selectors miss can still be diagnosed from a log.
+              function signature(){
+                var parts = [];
+                var v = document.querySelector('video');
+                if (v) {
+                  var n = v;
+                  for (var i = 0; i < 5 && n; i++, n = n.parentElement) {
+                    var c = (typeof n.className === 'string') ? n.className.trim() : '';
+                    parts.push(n.tagName + (c ? '.' + c.slice(0, 90) : ''));
+                  }
+                }
+                parts.push('ad-showing=' + (document.querySelector('.ad-showing') ? 1 : 0));
+                parts.push('skip=' + (document.querySelector(join) ? 1 : 0));
+                return parts.join(' | ');
+              }
+
+              function probeSignature(){
+                var sig = signature();
+                var now = Date.now();
+                if (sig === lastSig || now - sigAt < 4000) return;
+                lastSig = sig;
+                sigAt = now;
+                signal(function(){ AaBridgeHud.adProbe(sig); });
               }
 
               function clickSkip(){
                 for (var i = 0; i < SKIP.length; i++) {
                   var b = document.querySelector(SKIP[i]);
-                  if (b) {
-                    b.click();
-                    clickedAt = Date.now();
-                    signal(function(){ AaBridgeHud.adSkipped(); });
+                  if (!b) continue;
+                  clickedAt = Date.now();
+                  var r = b.getBoundingClientRect();
+                  if (r.width > 2 && r.height > 2) {
+                    // A script click is ignored by YouTube (isTrusted). Hand the button's own
+                    // coordinates to the app so it can send a real tap through the WebView.
+                    var dpr = window.devicePixelRatio || 1;
+                    var cx = (r.left + r.width / 2) * dpr;
+                    var cy = (r.top + r.height / 2) * dpr;
+                    signal(function(){ AaBridgeHud.adSkipAt(cx, cy); });
                     return true;
                   }
+                  b.click();
+                  signal(function(){ AaBridgeHud.adSkipped(); });
+                  return true;
                 }
                 return false;
               }
 
-              function check(){
+              // Checked on a timer rather than through a MutationObserver. YouTube replaces the
+              // player element when it navigates in-page, and an observer left on the old node goes
+              // quiet for good; two querySelectors twice a second cost nothing next to decoding a
+              // video, and this cannot silently stop working.
+              function tick(){
+                probeSignature();
                 if (!adShowing()) return;
-                if (!clickSkip()) {
-                  if (Date.now() - seenAt > 10000) {
-                    seenAt = Date.now();
-                    signal(function(){ AaBridgeHud.adSeen(); });
-                  }
-                  return;
-                }
-                setTimeout(function(){
-                  if (adShowing() && Date.now() - clickedAt > 800) clickSkip();
-                }, 900);
-              }
-
-              function schedule(){
-                if (!onPlayer) {
-                  var p = player();
-                  if (p) attach();
-                }
-                if (timer) return;
-                timer = setTimeout(function(){ timer = 0; check(); }, 300);
-              }
-
-              function attach(){
-                var p = player();
-                if (watcher) watcher.disconnect();
-                watcher = new MutationObserver(schedule);
-                if (p) {
-                  watcher.observe(p, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
-                  onPlayer = true;
-                } else {
-                  watcher.observe(document.documentElement, {childList: true, subtree: true});
+                if (Date.now() - clickedAt < 1500) return;
+                if (!clickSkip() && Date.now() - seenAt > 10000) {
+                  seenAt = Date.now();
+                  signal(function(){ AaBridgeHud.adSeen(); });
                 }
               }
 
-              attach();
+              setInterval(tick, 500);
+              tick();
             })();
             """.trimIndent(),
             null,
@@ -301,6 +340,24 @@ class WebPane(
         val now = android.os.SystemClock.uptimeMillis()
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, metaState))
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))
+    }
+
+    private fun tapAt(x: Float, y: Float) {
+        if (x < 0f || y < 0f || x > web.width || y > web.height) {
+            logger.log("ad: skip point ${x.toInt()},${y.toInt()} outside the pane")
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        web.dispatchTouchEvent(down)
+        down.recycle()
+        web.postDelayed({
+            val upAt = android.os.SystemClock.uptimeMillis()
+            val up = MotionEvent.obtain(now, upAt, MotionEvent.ACTION_UP, x, y, 0)
+            web.dispatchTouchEvent(up)
+            up.recycle()
+            logger.log("ad: skip tapped at ${x.toInt()},${y.toInt()}")
+        }, 60)
     }
 
     fun destroy() {
