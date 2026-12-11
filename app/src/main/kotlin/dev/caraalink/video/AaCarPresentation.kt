@@ -119,7 +119,8 @@ class AaCarPresentation(
     private fun scheduleSplitSettle() {
         main.removeCallbacks(closeSplitReport)
         main.removeCallbacks(splitSettle)
-        main.postDelayed(splitSettle, 900)
+        // Long enough that the driver can nudge the divider twice without paying two reconnects.
+        main.postDelayed(splitSettle, 1_500)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -594,6 +595,7 @@ class AaCarPresentation(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragFraction = split.fraction.coerceIn(minDrag, maxDrag)
+                    webLogger.log("drag start ${(dragFraction * 100).toInt()}% webFirst=${split.webFirst}")
                     showDragLine(dragFraction)
                     true
                 }
@@ -602,8 +604,13 @@ class AaCarPresentation(
                     // layout pass for AA, the WebView and the encoder on every move, which is what
                     // made dragging feel heavy and imprecise.
                     val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
-                    val aaWidth = split.getChildAt(0).width
-                    dragFraction = ((aaWidth + ev.x) / usable.toFloat()).coerceIn(minDrag, maxDrag)
+                    // Reference the divider's own left edge, not the AA pane's width: after "swap
+                    // sides" AA is on the right, and the old maths dragged the line to the mirror
+                    // image of the finger.
+                    val fingerX = holder.left + ev.x
+                    val dividerFraction = fingerX / usable.toFloat()
+                    val aaFraction = if (split.webFirst) 1f - dividerFraction else dividerFraction
+                    dragFraction = aaFraction.coerceIn(minDrag, maxDrag)
                     showDragLine(dragFraction)
                     true
                 }
@@ -612,6 +619,7 @@ class AaCarPresentation(
                     // One relayout, once, after the driver has decided.
                     split.fraction = dragFraction
                     dev.caraalink.settings.AppSettings.setSplitFraction(context, split.fraction)
+                    webLogger.log("drag end ${(dragFraction * 100).toInt()}%")
                     scheduleSplitSettle()
                     true
                 }
@@ -621,12 +629,14 @@ class AaCarPresentation(
         return holder
     }
 
-    private fun showDragLine(fraction: Float) {
+    private fun showDragLine(aaFraction: Float) {
         val split = splitLayout ?: return
         val line = dragLine ?: return
         val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+        // The line marks where the divider would sit, which is mirrored when AA is on the right.
+        val dividerX = if (split.webFirst) usable * (1f - aaFraction) else usable * aaFraction
         line.visibility = View.VISIBLE
-        line.x = usable * fraction + (dp(SplitLayout.DIVIDER_DP) - dp(3)) / 2f
+        line.x = dividerX + (dp(SplitLayout.DIVIDER_DP) - dp(3)) / 2f
     }
 
     private fun hideDragLine() {

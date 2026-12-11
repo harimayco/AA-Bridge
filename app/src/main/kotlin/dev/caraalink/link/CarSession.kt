@@ -227,11 +227,14 @@ class CarSession(
      * stays, the AA surface is reused and only the decoder is replaced -- so the only thing that
      * changes is the picture inside the AA pane.
      */
-    private fun reconnectAaKeepingDisplay() {
+    private fun reconnectAaKeepingDisplay(attempt: Int = 1) {
         aaWatchdog.removeCallbacks(aaWatchdogTick)
         dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
         aaDecoder = null
+        // Gearhead holds the previous session for ~2s after it goes away; the normal open path
+        // waits 2s for exactly that reason. Starting a probe inside that window is how the phone
+        // ends up connected to nothing, with Android Auto frozen on its last frame.
         main.postDelayed({
             if (released) return@postDelayed
             val surface = display.currentAaSurface()
@@ -249,7 +252,20 @@ class CarSession(
             )
             val probe = dev.caraalink.aa.AaSessionProbe(context)
             probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
-            probe.onGaveUp = { main.post { onAaNotResponding() } }
+            probe.onGaveUp = {
+                main.post {
+                    if (released) return@post
+                    // Retry quietly. The full "not responding" page would dismiss the presentation
+                    // and take the web pane with it, which looks exactly like a hang.
+                    if (attempt < 4) {
+                        logger.log("AA reconnect attempt $attempt gave up -- retrying")
+                        main.postDelayed({ reconnectAaKeepingDisplay(attempt + 1) }, 2_500)
+                    } else {
+                        logger.log("AA reconnect gave up after $attempt attempts")
+                        onAaNotResponding()
+                    }
+                }
+            }
             probe.start()
             val decoder = dev.caraalink.aa.AaVideoDecoder(
                 config.resolution.width,
@@ -260,9 +276,10 @@ class CarSession(
             probe.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
             aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
             logger.log(
-                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height}",
+                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height} " +
+                    "(attempt $attempt)",
             )
-        }, 1200)
+        }, 2_600)
     }
 
     /** Server listening but every handshake failed: tell the driver, keep retrying. */
