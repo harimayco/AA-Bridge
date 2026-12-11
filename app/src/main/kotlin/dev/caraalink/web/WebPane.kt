@@ -49,6 +49,7 @@ class WebPane(
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
     private var lastAdSeenAt = 0L
     private var lastAdSkipAt = 0L
+    private var lastAdProbeAt = 0L
 
     /**
      * The only JavaScript bridge in the app, and it carries nothing: no arguments, no return
@@ -76,6 +77,18 @@ class WebPane(
             if (now - lastAdSkipAt < 2_000) return
             lastAdSkipAt = now
             logger.log("ad: skip clicked")
+        }
+
+        /**
+         * The player's DOM shape, reported only when it changes. This is how an ad that our
+         * selectors do not recognise gets diagnosed from a real head unit instead of guessed at.
+         */
+        @JavascriptInterface
+        fun adProbe(signature: String) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAdProbeAt < 3_000) return
+            lastAdProbeAt = now
+            logger.log("ad-probe: $signature")
         }
     }
 
@@ -205,6 +218,7 @@ class WebPane(
      * It cannot remove an ad -- only press the button YouTube already put there.
      */
     private fun installAdSkipper() {
+        logger.log("ad skipper installed")
         web.evaluateJavascript(
             """
             (function(){
@@ -212,7 +226,8 @@ class WebPane(
               window.__aaBridgeSkipAds = true;
 
               var SKIP = ['.ytp-ad-skip-button', '.ytp-ad-skip-button-modern',
-                          '.ytp-skip-ad-button', '.videoAdUiSkipButton'];
+                          '.ytp-skip-ad-button', '.videoAdUiSkipButton',
+                          '.ytp-ad-skip-button-slot button'];
               var join = SKIP.join(',');
               var timer = 0, clickedAt = 0, seenAt = 0, watcher = null, onPlayer = false;
 
@@ -225,7 +240,34 @@ class WebPane(
               }
 
               function adShowing(){
-                return !!document.querySelector('.ad-showing') || !!document.querySelector(join);
+                return !!document.querySelector('.ad-showing')
+                    || !!document.querySelector(join)
+                    || !!document.querySelector('.ytp-ad-player-overlay');
+              }
+
+              // The player's shape, so an ad our selectors miss can still be diagnosed from a log.
+              var lastSig = '', sigAt = 0;
+              function signature(){
+                var parts = [];
+                var v = document.querySelector('video');
+                if (v) {
+                  var n = v;
+                  for (var i = 0; i < 5 && n; i++, n = n.parentElement) {
+                    var c = (typeof n.className === 'string') ? n.className.trim() : '';
+                    parts.push(n.tagName + (c ? '.' + c.slice(0, 90) : ''));
+                  }
+                }
+                parts.push('ad-showing=' + (document.querySelector('.ad-showing') ? 1 : 0));
+                parts.push('skip=' + (document.querySelector(join) ? 1 : 0));
+                return parts.join(' | ');
+              }
+              function probeSignature(){
+                var sig = signature();
+                var now = Date.now();
+                if (sig === lastSig || now - sigAt < 4000) return;
+                lastSig = sig;
+                sigAt = now;
+                signal(function(){ AaBridgeHud.adProbe(sig); });
               }
 
               function clickSkip(){
