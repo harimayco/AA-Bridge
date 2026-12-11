@@ -213,6 +213,53 @@ class CarSession(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var pollThread: Thread? = null
 
+    /**
+     * Reconnects AA without touching what is on the car's screen.
+     *
+     * AA resolves its video size once per handshake, so a split resize needs a new session. The
+     * full [openAndroidAuto] path is wrong for that: it shows the Starting page and rebuilds the
+     * presentation, which takes the web pane with it and reloads the page. Here the presentation
+     * stays, the AA surface is reused and only the decoder is replaced -- so the only thing that
+     * changes is the picture inside the AA pane.
+     */
+    private fun reconnectAaKeepingDisplay() {
+        aaWatchdog.removeCallbacks(aaWatchdogTick)
+        dev.caraalink.aa.AaSessionProbe.active?.stop()
+        aaDecoder?.stop()
+        aaDecoder = null
+        main.postDelayed({
+            if (released) return@postDelayed
+            val surface = display.currentAaSurface()
+            if (surface == null) {
+                // Nothing on screen to decode into yet; the normal open path is the right one.
+                openAndroidAuto()
+                return@postDelayed
+            }
+            val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
+            display.updateAaVideo(
+                config.resolution.width,
+                config.resolution.height,
+                config.widthMargin,
+                config.heightMargin,
+            )
+            val probe = dev.caraalink.aa.AaSessionProbe(context)
+            probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
+            probe.onGaveUp = { main.post { onAaNotResponding() } }
+            probe.start()
+            val decoder = dev.caraalink.aa.AaVideoDecoder(
+                config.resolution.width,
+                config.resolution.height,
+            )
+            decoder.start(surface)
+            aaDecoder = decoder
+            probe.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+            aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
+            logger.log(
+                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height}",
+            )
+        }, 1200)
+    }
+
     /** Server listening but every handshake failed: tell the driver, keep retrying. */
     private fun onAaNotResponding() {
         if (!mayAutoOpenAa(released, display.screen)) return
@@ -371,14 +418,14 @@ class CarSession(
                 if (dev.caraalink.aa.AaSplitTarget.active) {
                     dev.caraalink.aa.AaSplitTarget.clear()
                     logger.log("split closed -- reconnecting AA at full panel")
-                    dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged?.invoke()
+                    reconnectAaKeepingDisplay()
                 }
             } else if (dev.caraalink.aa.AaSplitTarget.shouldReconnect(width, height)) {
                 logger.log(
                     "split settled ${width}x$height -- reconnecting AA " +
                         "(#${dev.caraalink.aa.AaSplitTarget.reconnects})",
                 )
-                dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged?.invoke()
+                reconnectAaKeepingDisplay()
             }
         }
         val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)

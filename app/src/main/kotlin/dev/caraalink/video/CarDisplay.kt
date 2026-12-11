@@ -100,6 +100,14 @@ class CarDisplay(
         (presentation as? AaCarPresentation)?.showWeb(null)
     }
 
+    /** The AA surface already on screen, for a reconnect that must not rebuild the presentation. */
+    fun currentAaSurface(): android.view.Surface? =
+        (presentation as? AaCarPresentation)?.aaSurface()
+
+    fun updateAaVideo(width: Int, height: Int, widthMargin: Int, heightMargin: Int) {
+        (presentation as? AaCarPresentation)?.updateAaVideo(width, height, widthMargin, heightMargin)
+    }
+
     private fun showCurrent() {
         val display = carDisplay?.display ?: return
         presentation?.dismiss()

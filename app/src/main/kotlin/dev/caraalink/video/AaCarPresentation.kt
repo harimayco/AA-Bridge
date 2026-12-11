@@ -30,8 +30,8 @@ import dev.caraalink.web.WebTarget
 class AaCarPresentation(
     context: Context,
     display: Display,
-    private val videoWidth: Int,
-    private val videoHeight: Int,
+    private var videoWidth: Int,
+    private var videoHeight: Int,
     /**
      * What we told AA to pad the frame with (see AaServiceDiscovery's
      * autoMargin()) -- confirmed from mrmees/open-android-auto's own docs
@@ -44,8 +44,8 @@ class AaCarPresentation(
      * extra black space reported live. Zero when autoCrop/margins aren't
      * in use (e.g. FILL mode, which sends no margin at all).
      */
-    private val widthMargin: Int = 0,
-    private val heightMargin: Int = 0,
+    private var widthMargin: Int = 0,
+    private var heightMargin: Int = 0,
     private val onSurface: (Surface?) -> Unit,
     private val onTouch: (pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit,
     /** Right-hand pane to open straight away, or null for AA filling the screen. */
@@ -57,6 +57,8 @@ class AaCarPresentation(
 ) : Presentation(context, display) {
 
     private var surface: Surface? = null
+    private var textureRef: TextureView? = null
+    private var areaRef: FrameLayout? = null
     private val touchLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "aa-touch")
     private val webLogger = dev.caraalink.diagnostics.DiagnosticLogger(context, "car-web")
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -111,7 +113,9 @@ class AaCarPresentation(
         val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
         rootView = root
         val area = FrameLayout(context)
+        areaRef = area
         val texture = TextureView(context)
+        textureRef = texture
         // The handshake can take a while; say so until the first frame lands instead of showing black.
         val starting = TextView(context).apply {
             setText(dev.caraalink.R.string.car_starting)
@@ -398,6 +402,25 @@ class AaCarPresentation(
      * change that is only a layout.
      */
     fun showWeb(target: WebTarget?) = main.post { applyWeb(target) }
+
+    /** The surface Android Auto is currently decoded into, or null while the pane is being built. */
+    fun aaSurface(): Surface? = surface
+
+    /**
+     * Applies a newly negotiated AA video size **without rebuilding anything on screen**.
+     *
+     * A reconnect used to dismiss the presentation, which took the web pane with it and reloaded
+     * the page. Only the AA pane needs to change, so its buffer and the layout that scales it are
+     * updated in place and everything else keeps running.
+     */
+    fun updateAaVideo(width: Int, height: Int, widthMarginOrZero: Int, heightMarginOrZero: Int) {
+        videoWidth = width
+        videoHeight = height
+        widthMargin = widthMarginOrZero
+        heightMargin = heightMarginOrZero
+        textureRef?.surfaceTexture?.setDefaultBufferSize(width, height)
+        areaRef?.requestLayout()
+    }
 
     private fun applyWeb(target: WebTarget?) {
         val split = splitLayout ?: return
