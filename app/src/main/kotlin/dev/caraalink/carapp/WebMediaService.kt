@@ -69,8 +69,9 @@ abstract class WebMediaService : MediaBrowserService() {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = openSplit(auto = false)
                 override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) = openSplit(auto = false)
-                override fun onPause() = WebLauncherBus.requestClose()
-                override fun onStop() = WebLauncherBus.requestClose()
+                // Transport pause/stop are about audio, not about the car's screen. Android Auto
+                // sends them while reconnecting, and closing the pane here made the TV panel
+                // disappear and reappear around every reconnect.
             })
             isActive = true
         }

@@ -31,13 +31,13 @@ object WebLauncherBus {
     @Volatile
     private var lastAutoAt = 0L
 
-    @Volatile
-    private var lastClosedAt = 0L
-
     fun attach(onOpen: (WebTarget) -> Unit, onClose: () -> Unit, current: () -> WebTarget?) {
         open = onOpen
         close = onClose
         showing = current
+        // A new car session starts with a clean slate: the previous session's dismissal does not
+        // carry over.
+        dismissed = false
         pending?.let {
             pending = null
             onOpen(it)
@@ -50,18 +50,26 @@ object WebLauncherBus {
         showing = null
     }
 
-    /** The driver chose this. Always honoured. */
+    /** The driver chose this. Always honoured, including after a dismissal. */
     fun request(target: WebTarget) {
         val handler = open
         if (handler == null) pending = target else handler(target)
     }
 
-    /** Android Auto refreshed its media list. Treated as a hint, never as a command. */
+    /**
+     * Android Auto refreshed its media list. Treated as a hint, never as a command.
+     *
+     * Once the driver closes the pane, it stays closed for the rest of the car session: Android Auto
+     * re-asks for the list on every refresh and after every reconnect, and honouring that any later
+     * reopened the TV pane by itself. Explicit requests -- the dock, or tapping the item -- still
+     * work, so nothing becomes unreachable.
+     */
     fun requestAuto(target: WebTarget) {
+        if (dismissed) return
         if (showing?.invoke() != null) return
         val now = System.currentTimeMillis()
-        if (now - lastClosedAt < AUTO_SUPPRESS_MS) return
-        if (now - lastAutoAt < AUTO_REPEAT_MS) return
+        // Bursts of two or three requests arrive within the same second.
+        if (now - lastAutoAt < 2_000) return
         lastAutoAt = now
         request(target)
     }
@@ -70,12 +78,11 @@ object WebLauncherBus {
         close?.invoke()
     }
 
-    /** The pane went away, by the close button or by a service request. */
+    /** The pane was dismissed by the driver: no automatic reopening until the next car session. */
     fun noteClosed() {
-        lastClosedAt = System.currentTimeMillis()
+        dismissed = true
     }
 
-    /** A deliberate dismissal suppresses automatic reopening for a while, but not for long. */
-    private const val AUTO_SUPPRESS_MS = 15_000L
-    private const val AUTO_REPEAT_MS = 20_000L
+    @Volatile
+    private var dismissed = false
 }
