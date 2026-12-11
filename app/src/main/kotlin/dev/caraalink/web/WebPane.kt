@@ -243,15 +243,9 @@ class WebPane(
                           '.ytp-skip-ad-button', '.videoAdUiSkipButton',
                           '.ytp-ad-skip-button-slot button'];
               var join = SKIP.join(',');
-              var timer = 0, clickedAt = 0, seenAt = 0, watcher = null, onPlayer = false;
+              var lastSig = '', sigAt = 0, clickedAt = 0, seenAt = 0;
 
               function signal(fn){ try { fn(); } catch (e) {} }
-
-              function player(){
-                return document.querySelector('#movie_player')
-                    || document.querySelector('ytm-player')
-                    || document.querySelector('.html5-video-player');
-              }
 
               function adShowing(){
                 return !!document.querySelector('.ad-showing')
@@ -260,7 +254,6 @@ class WebPane(
               }
 
               // The player's shape, so an ad our selectors miss can still be diagnosed from a log.
-              var lastSig = '', sigAt = 0;
               function signature(){
                 var parts = [];
                 var v = document.querySelector('video');
@@ -275,6 +268,7 @@ class WebPane(
                 parts.push('skip=' + (document.querySelector(join) ? 1 : 0));
                 return parts.join(' | ');
               }
+
               function probeSignature(){
                 var sig = signature();
                 var now = Date.now();
@@ -299,7 +293,6 @@ class WebPane(
                     signal(function(){ AaBridgeHud.adSkipAt(cx, cy); });
                     return true;
                   }
-                  // No usable box to tap: fall back to the script click.
                   b.click();
                   signal(function(){ AaBridgeHud.adSkipped(); });
                   return true;
@@ -307,42 +300,22 @@ class WebPane(
                 return false;
               }
 
-              function check(){
+              // Checked on a timer rather than through a MutationObserver. YouTube replaces the
+              // player element when it navigates in-page, and an observer left on the old node goes
+              // quiet for good; two querySelectors twice a second cost nothing next to decoding a
+              // video, and this cannot silently stop working.
+              function tick(){
+                probeSignature();
                 if (!adShowing()) return;
-                if (!clickSkip()) {
-                  if (Date.now() - seenAt > 10000) {
-                    seenAt = Date.now();
-                    signal(function(){ AaBridgeHud.adSeen(); });
-                  }
-                  return;
-                }
-                setTimeout(function(){
-                  if (adShowing() && Date.now() - clickedAt > 800) clickSkip();
-                }, 900);
-              }
-
-              function schedule(){
-                if (!onPlayer) {
-                  var p = player();
-                  if (p) attach();
-                }
-                if (timer) return;
-                timer = setTimeout(function(){ timer = 0; check(); }, 300);
-              }
-
-              function attach(){
-                var p = player();
-                if (watcher) watcher.disconnect();
-                watcher = new MutationObserver(schedule);
-                if (p) {
-                  watcher.observe(p, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
-                  onPlayer = true;
-                } else {
-                  watcher.observe(document.documentElement, {childList: true, subtree: true});
+                if (Date.now() - clickedAt < 1500) return;
+                if (!clickSkip() && Date.now() - seenAt > 10000) {
+                  seenAt = Date.now();
+                  signal(function(){ AaBridgeHud.adSeen(); });
                 }
               }
 
-              attach();
+              setInterval(tick, 500);
+              tick();
             })();
             """.trimIndent(),
             null,
@@ -369,7 +342,6 @@ class WebPane(
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))
     }
 
-    /** Down then up at a point inside the page, so the WebView sees a normal tap. */
     private fun tapAt(x: Float, y: Float) {
         if (x < 0f || y < 0f || x > web.width || y > web.height) {
             logger.log("ad: skip point ${x.toInt()},${y.toInt()} outside the pane")
