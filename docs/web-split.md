@@ -74,17 +74,16 @@ the site, so nothing here depends on YouTube's markup.
 `web_skip_ads` (Settings -> Advanced -> Web panel, on by default) injects a skipper that clicks
 YouTube's own Skip button the moment it exists.
 
-It is **not an ad blocker**: the ad still plays until YouTube offers the button, and an unskippable
-ad is untouched. Taking the clicker from `BotBlake/yt-ad-autoskipper` and leaving the rest behind
-was deliberate — that project is written against the desktop DOM (`ytd-*`, `#movie_player`) and the
-pane loads `m.youtube.com`, so its selectors were copied, not its code. Its extension plumbing
-(`chrome.storage`, service worker, options page) does not exist here, and its
-`HTMLElement.prototype.addEventListener` patch was not carried over.
+Verified against the real mobile site (same user agent the pane uses) in a browser: the player root
+is `div#movie_player.html5-video-player`, the video is `video.html5-main-video`, and the skip button
+is `.ytp-ad-skip-button`. Injecting the skipper there and adding a synthetic skip button made it
+click, so the mechanics (observer, detection, click) are sound.
 
-Cost was bounded on purpose: no permanent timer, the observer only watches class changes and child
-insertions, checks are coalesced to one per 300 ms, and once the player element is found the
-observer moves off the document onto it. `ad: skip clicked` / `ad: playing, no skip button yet` in
-the `web-pane` log is the evidence that it worked, or that the site ignored the click.
+What could not be verified that way: the ad itself. The browser profile had nothing scheduled
+(`ytInitialPlayerResponse.adPlacements` was null), and the mobile player exposes no `getAdState()`
+API, so `.ad-showing` is the only marker available. A build that logs the player's class chain
+(`ad-probe`) and prints `ad skipper installed` on injection is how the real ad state is captured
+from a head unit rather than guessed at.
 
 ## Performance rules this follows
 
