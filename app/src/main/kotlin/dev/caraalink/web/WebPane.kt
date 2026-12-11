@@ -102,7 +102,18 @@ class WebPane(
          */
         @JavascriptInterface
         fun adSkipAt(x: Float, y: Float) {
-            post { tapAt(x, y) }
+            post {
+                // Taps must only be synthesised for the site we drove here ourselves. Any page the
+                // pane happens to load can call this interface, and honouring it elsewhere would
+                // let that page click its own UI on the driver's behalf.
+                val host = runCatching { android.net.Uri.parse(web.url ?: "").host ?: "" }
+                    .getOrDefault("")
+                if (!host.endsWith("youtube.com")) {
+                    logger.log("ad: tap ignored from $host")
+                    return@post
+                }
+                tapAt(x, y)
+            }
         }
     }
 
@@ -156,7 +167,9 @@ class WebPane(
         }
         addView(web, LayoutParams(MATCH_PARENT, 0, 1f))
         addView(buildControls(), LayoutParams(MATCH_PARENT, dp(CONTROLS_DP)))
-        web.loadUrl(target.url)
+        // Load after the first layout pass: starting a heavy page while the pane is still being
+        // measured competes with the AA decoder, which is the busiest thing on the phone.
+        post { web.loadUrl(target.url) }
         logger.log("open ${target.title} ${target.url}")
     }
 
@@ -243,7 +256,7 @@ class WebPane(
                           '.ytp-skip-ad-button', '.videoAdUiSkipButton',
                           '.ytp-ad-skip-button-slot button'];
               var join = SKIP.join(',');
-              var lastSig = '', sigAt = 0, clickedAt = 0, seenAt = 0;
+              var lastSig = '', sigAt = 0, clickedAt = 0, seenAt = 0, probeTickAt = 0;
 
               function signal(fn){ try { fn(); } catch (e) {} }
 
@@ -305,11 +318,18 @@ class WebPane(
               // quiet for good; two querySelectors twice a second cost nothing next to decoding a
               // video, and this cannot silently stop working.
               function tick(){
-                probeSignature();
-                if (!adShowing()) return;
-                if (Date.now() - clickedAt < 1500) return;
-                if (!clickSkip() && Date.now() - seenAt > 10000) {
-                  seenAt = Date.now();
+                var ad = adShowing();
+                var now = Date.now();
+                // The shape only matters for diagnosis, so it is sampled when an ad is on screen or
+                // every couple of seconds -- not on every tick, which would walk the DOM for nothing.
+                if (ad || now - probeTickAt > 2000) {
+                  probeTickAt = now;
+                  probeSignature();
+                }
+                if (!ad) return;
+                if (now - clickedAt < 1500) return;
+                if (!clickSkip() && now - seenAt > 10000) {
+                  seenAt = now;
                   signal(function(){ AaBridgeHud.adSeen(); });
                 }
               }
@@ -320,14 +340,6 @@ class WebPane(
             """.trimIndent(),
             null,
         )
-    }
-
-    fun goBack() {
-        if (web.canGoBack()) web.goBack()
-    }
-
-    fun reload() {
-        web.reload()
     }
 
     /** View focus, so key events dispatched by the presentation's keyboard actually land. */

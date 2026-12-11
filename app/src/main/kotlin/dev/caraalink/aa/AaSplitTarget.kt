@@ -28,6 +28,14 @@ object AaSplitTarget {
     var reconnects: Int = 0
         private set
 
+    /**
+     * The orientation last negotiated for a split pane. Kept so the portrait/landscape choice can
+     * have hysteresis: near the crossover ratio both shapes are almost equally wrong, and flipping
+     * on every pixel around it would relayout Android Auto and reconnect for nothing.
+     */
+    @Volatile
+    var lastPortraitLayout: Boolean? = null
+
     val active: Boolean get() = paneWidth > 0 && paneHeight > 0
 
     fun width(): Int = paneWidth

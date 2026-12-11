@@ -33,6 +33,10 @@ abstract class WebMediaService : MediaBrowserService() {
     private val main = Handler(Looper.getMainLooper())
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(this, "media-service")
 
+    /** Whoever last asked for this browser's root; only that client may drive the split. */
+    @Volatile
+    private var clientPackage: String? = null
+
     /**
      * The tile's own mark, drawn once.
      *
@@ -80,6 +84,7 @@ abstract class WebMediaService : MediaBrowserService() {
         clientUid: Int,
         rootHints: Bundle?,
     ): BrowserRoot {
+        clientPackage = clientPackageName
         logger.log("onGetRoot ${target.title} <- $clientPackageName uid=$clientUid")
         return BrowserRoot(ROOT_ID, null)
     }
@@ -110,6 +115,13 @@ abstract class WebMediaService : MediaBrowserService() {
     }
 
     private fun openSplit() {
+        // Only Android Auto may put something on the car's screen. Any other app on the phone can
+        // bind this service, and without this check it could open the split at will.
+        val client = clientPackage
+        if (client != null && !client.contains("projection.gearhead")) {
+            logger.log("split ignored: $client is not Android Auto")
+            return
+        }
         // onLoadChildren arrives on a binder thread; MediaSession wants the main one.
         main.post {
             WebLauncherBus.request(target)

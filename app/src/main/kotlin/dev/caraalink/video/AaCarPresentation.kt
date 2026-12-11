@@ -92,7 +92,11 @@ class AaCarPresentation(
     private val splitSettle = Runnable {
         val split = splitLayout ?: return@Runnable
         if (!split.webVisible) {
-            dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0)
+            // Closing is not final: a driver often closes and reopens within a few seconds. Report
+            // it immediately and AA reconnects to the full panel and back again -- two black
+            // screens for one round trip.
+            main.removeCallbacks(closeSplitReport)
+            main.postDelayed(closeSplitReport, 2500)
             return@Runnable
         }
         val usable = split.width - dp(SplitLayout.DIVIDER_DP)
@@ -102,7 +106,13 @@ class AaCarPresentation(
         dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth, height)
     }
 
+    private val closeSplitReport = Runnable {
+        val split = splitLayout ?: return@Runnable
+        if (!split.webVisible) dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0)
+    }
+
     private fun scheduleSplitSettle() {
+        main.removeCallbacks(closeSplitReport)
         main.removeCallbacks(splitSettle)
         main.postDelayed(splitSettle, 900)
     }
@@ -326,6 +336,18 @@ class AaCarPresentation(
                 dev.caraalink.settings.AppSettings.dockX(context),
                 dev.caraalink.settings.AppSettings.dockY(context),
             )
+        }
+        // The panel can change size (a reconnect, a different car), which would otherwise leave the
+        // dock at coordinates that are no longer on screen.
+        root.addOnLayoutChangeListener { _, _, _, r, b, _, _, oldR, oldB ->
+            if (r != oldR || b != oldB) {
+                dock.placeWithin(
+                    r,
+                    b,
+                    dev.caraalink.settings.AppSettings.dockX(context),
+                    dev.caraalink.settings.AppSettings.dockY(context),
+                )
+            }
         }
 
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
@@ -574,9 +596,14 @@ class AaCarPresentation(
     override fun onStop() {
         main.removeCallbacks(webPerfLog)
         main.removeCallbacks(splitSettle)
+        main.removeCallbacks(closeSplitReport)
         hideKeyboard()
+        // Tell the page it is no longer full screen; otherwise YouTube comes back still thinking
+        // it is, and the next video opens into a black rectangle.
+        fullscreenCallback?.onCustomViewHidden()
         fullscreenView?.let { rootView?.removeView(it) }
         fullscreenView = null
+        fullscreenCallback = null
         webPane?.destroy()
         webPane = null
         webHost?.removeAllViews()
