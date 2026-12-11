@@ -20,6 +20,9 @@ import kotlin.math.abs
  *
  * A drag moves it; a tap without movement opens the sheet. Releasing snaps it to the nearer edge so
  * it never ends up stranded in the middle of the picture.
+ *
+ * "Hide" shrinks it to a small tab, it does not remove it. The previous version set it GONE and
+ * remembered that across sessions, which left no way back at all -- a dead end created by the app.
  */
 @SuppressLint("ClickableViewAccessibility")
 class CarDock(context: Context) : FrameLayout(context) {
@@ -27,9 +30,12 @@ class CarDock(context: Context) : FrameLayout(context) {
     var onOpen: () -> Unit = {}
     /** Settled position as fractions of the parent, so it can be remembered. */
     var onMoved: (Float, Float) -> Unit = { _, _ -> }
+    var onMinimized: (Boolean) -> Unit = {}
 
-    private val size = dp(64)
+    private val fullSize = dp(64)
+    private val miniSize = dp(38)
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var minimized = false
     private var startRawX = 0f
     private var startRawY = 0f
     private var startX = 0f
@@ -37,7 +43,7 @@ class CarDock(context: Context) : FrameLayout(context) {
     private var dragging = false
 
     init {
-        layoutParams = LayoutParams(size, size)
+        layoutParams = LayoutParams(fullSize, fullSize)
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor("#E60E1413"))
@@ -56,14 +62,30 @@ class CarDock(context: Context) : FrameLayout(context) {
         setOnTouchListener { v, ev -> handle(v, ev) }
     }
 
+    fun isMinimized(): Boolean = minimized
+
+    fun setMinimized(min: Boolean) {
+        if (minimized == min) return
+        minimized = min
+        val size = currentSize()
+        (layoutParams as LayoutParams).apply {
+            width = size
+            height = size
+        }
+        alpha = if (min) 0.55f else 1f
+        requestLayout()
+    }
+
     /** Places it from a remembered fraction; safe to call before the parent has been measured. */
     fun placeWithin(parentWidth: Int, parentHeight: Int, xFraction: Float, yFraction: Float) {
+        val size = currentSize()
         if (parentWidth <= size || parentHeight <= size) return
         x = (xFraction * (parentWidth - size)).coerceIn(0f, (parentWidth - size).toFloat())
         y = (yFraction * (parentHeight - size)).coerceIn(0f, (parentHeight - size).toFloat())
     }
 
     private fun handle(v: View, ev: MotionEvent): Boolean {
+        val size = currentSize()
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startRawX = ev.rawX
@@ -85,7 +107,17 @@ class CarDock(context: Context) : FrameLayout(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!dragging) onOpen() else snapToEdge(v)
+                if (dragging) {
+                    snapToEdge(v)
+                } else {
+                    // A tap on the minimised tab brings the dock back first, then opens the sheet:
+                    // the app never leaves the user with nothing to press.
+                    if (minimized) {
+                        setMinimized(false)
+                        onMinimized(false)
+                    }
+                    onOpen()
+                }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> return true
@@ -95,16 +127,19 @@ class CarDock(context: Context) : FrameLayout(context) {
 
     private fun snapToEdge(v: View) {
         val parent = v.parent as? View ?: return
+        val size = currentSize()
         val margin = dp(24).toFloat()
         val maxX = (parent.width - size).coerceAtLeast(0)
         val maxY = (parent.height - size).coerceAtLeast(0)
         v.x = if (v.x + size / 2f < parent.width / 2f) margin else (maxX - margin).coerceAtLeast(0f)
-        v.y = v.y.coerceIn(margin.coerceAtMost(maxY.toFloat()), (maxY - margin).coerceAtLeast(0f))
+        v.y = v.y.coerceIn(minOf(margin, maxY.toFloat()), (maxY - margin).coerceAtLeast(0f))
         onMoved(
             if (parent.width > size) v.x / (parent.width - size) else 0f,
             if (parent.height > size) v.y / (parent.height - size) else 0f,
         )
     }
+
+    private fun currentSize(): Int = if (minimized) miniSize else fullSize
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }

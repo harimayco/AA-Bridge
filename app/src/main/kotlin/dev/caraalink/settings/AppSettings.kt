@@ -222,4 +222,24 @@ object AppSettings {
     fun setDockHidden(context: Context, hidden: Boolean) {
         prefs(context).edit().putBoolean("dock_hidden", hidden).apply()
     }
+
+    /** Minimised, not gone: the dock shrinks to a small tab that is still tappable. */
+    fun dockMinimized(context: Context): Boolean = prefs(context).getBoolean("dock_minimized", false)
+
+    fun setDockMinimized(context: Context, minimized: Boolean) {
+        prefs(context).edit().putBoolean("dock_minimized", minimized).apply()
+    }
+
+    /** Ratio and side of the split, remembered per phone so it opens the way it was left. */
+    fun splitFraction(context: Context): Float = prefs(context).getFloat("split_fraction", 0.55f)
+
+    fun setSplitFraction(context: Context, value: Float) {
+        prefs(context).edit().putFloat("split_fraction", value).apply()
+    }
+
+    fun splitWebFirst(context: Context): Boolean = prefs(context).getBoolean("split_web_first", false)
+
+    fun setSplitWebFirst(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("split_web_first", value).apply()
+    }
 }

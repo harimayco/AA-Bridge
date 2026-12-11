@@ -201,6 +201,8 @@ class AaCarPresentation(
         // measure pass -- no extra views, no WebView instance.
         val split = SplitLayout(context)
         splitLayout = split
+        split.fraction = dev.caraalink.settings.AppSettings.splitFraction(context)
+        split.webFirst = dev.caraalink.settings.AppSettings.splitWebFirst(context)
         split.addView(area, ViewGroup.LayoutParams(0, 0))
         split.addView(buildDivider(), ViewGroup.LayoutParams(0, 0))
         val host = FrameLayout(context)
@@ -247,7 +249,10 @@ class AaCarPresentation(
         }
         sheet.onSwap = {
             val current = splitLayout
-            if (current != null) current.webFirst = !current.webFirst
+            if (current != null) {
+                current.webFirst = !current.webFirst
+                dev.caraalink.settings.AppSettings.setSplitWebFirst(context, current.webFirst)
+            }
             sheet.close()
         }
         sheet.onKeyboard = {
@@ -255,7 +260,7 @@ class AaCarPresentation(
             sheet.close()
         }
         sheet.onHideDock = {
-            setDockVisible(false)
+            minimizeDock()
             sheet.close()
         }
         sheet.onDismiss = { sheet.close() }
@@ -275,10 +280,10 @@ class AaCarPresentation(
         }
         this.dock = dock
         root.addView(dock, FrameLayout.LayoutParams(dp(64), dp(64)))
-        dock.visibility = if (dev.caraalink.settings.AppSettings.dockHidden(context)) {
-            View.GONE
-        } else {
-            View.VISIBLE
+        // Minimised is not hidden: a small tab stays on screen and a tap brings it back.
+        dock.setMinimized(dev.caraalink.settings.AppSettings.dockMinimized(context))
+        dock.onMinimized = { minimized ->
+            dev.caraalink.settings.AppSettings.setDockMinimized(context, minimized)
         }
         root.post {
             dock.placeWithin(
@@ -315,35 +320,36 @@ class AaCarPresentation(
             onRequestWeb(target)
         }
         split.fraction = share.coerceIn(0f, 0.999f)
+        dev.caraalink.settings.AppSettings.setSplitFraction(context, split.fraction)
     }
 
-    private fun setDockVisible(visible: Boolean) {
-        dev.caraalink.settings.AppSettings.setDockHidden(context, !visible)
-        dock?.visibility = if (visible) View.VISIBLE else View.GONE
+    private fun minimizeDock() {
+        dev.caraalink.settings.AppSettings.setDockMinimized(context, true)
+        dock?.setMinimized(true)
     }
 
     /**
-     * HTML5 fullscreen from the page itself. The view has to be lifted out of the WebView into a
-     * window that fills the screen; that is what makes YouTube's own fullscreen button work.
+     * HTML5 fullscreen from the page itself.
+     *
+     * The lifted view goes into the web pane's own host, not the screen: fullscreen means "this
+     * page fills the space it was given", not "this page takes over the head unit". Covering the
+     * whole screen would throw away the split the driver chose, and Android Auto with it.
      */
     private fun handleHtmlFullscreen(
         view: android.view.View?,
         callback: android.webkit.WebChromeClient.CustomViewCallback?,
     ) {
-        val root = rootView ?: return
+        val host = webHost ?: return
         if (view == null) {
-            fullscreenView?.let { root.removeView(it) }
+            fullscreenView?.let { host.removeView(it) }
             fullscreenView = null
             fullscreenCallback = null
-            splitLayout?.fraction = fractionBeforeFullscreen
             return
         }
         if (fullscreenView != null) return
-        fractionBeforeFullscreen = splitLayout?.fraction ?: 0.5f
-        splitLayout?.fraction = 0f
         fullscreenView = view
         fullscreenCallback = callback
-        root.addView(
+        host.addView(
             view,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -351,7 +357,6 @@ class AaCarPresentation(
             ),
         )
         view.bringToFront()
-        dock?.bringToFront()
     }
 
     /**
@@ -492,6 +497,12 @@ class AaCarPresentation(
                             val aaWidth = split.getChildAt(0).width
                             split.fraction = (aaWidth + ev.x) / usable.toFloat()
                         }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    splitLayout?.let {
+                        dev.caraalink.settings.AppSettings.setSplitFraction(context, it.fraction)
                     }
                     true
                 }
