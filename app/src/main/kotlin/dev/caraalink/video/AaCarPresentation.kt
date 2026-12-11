@@ -80,6 +80,31 @@ class AaCarPresentation(
         }
     }
 
+    /**
+     * Fires once the split has stopped moving.
+     *
+     * AA cannot change resolution mid-session, so picking up the pane's shape means reconnecting.
+     * Doing that on every drag frame would be a black screen instead of a split, so it waits for
+     * the layout to settle and then reports the pane AA should be laid out for.
+     */
+    private val splitSettle = Runnable {
+        val split = splitLayout ?: return@Runnable
+        if (!split.webVisible) {
+            dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0)
+            return@Runnable
+        }
+        val usable = split.width - dp(SplitLayout.DIVIDER_DP)
+        val height = split.height
+        if (usable <= 0 || height <= 0) return@Runnable
+        val aaWidth = (usable * split.fraction).toInt().coerceAtLeast(1)
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth, height)
+    }
+
+    private fun scheduleSplitSettle() {
+        main.removeCallbacks(splitSettle)
+        main.postDelayed(splitSettle, 900)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -182,7 +207,11 @@ class AaCarPresentation(
             // exactly as the protocol doc describes.
             val contentWidth = (videoWidth - widthMargin).coerceAtLeast(1)
             val contentHeight = (videoHeight - heightMargin).coerceAtLeast(1)
-            val scale = if (dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL) {
+            // In a split the pane is not 16:9, so fitting leaves bars. Fill (crop) while splitting
+            // so Android Auto uses the whole pane; outside a split the owner's own setting applies.
+            val fill = splitLayout?.webVisible == true ||
+                dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL
+            val scale = if (fill) {
                 maxOf(aw.toFloat() / contentWidth, ah.toFloat() / contentHeight)
             } else {
                 minOf(aw.toFloat() / contentWidth, ah.toFloat() / contentHeight)
@@ -252,6 +281,7 @@ class AaCarPresentation(
             if (current != null) {
                 current.webFirst = !current.webFirst
                 dev.caraalink.settings.AppSettings.setSplitWebFirst(context, current.webFirst)
+                scheduleSplitSettle()
             }
             sheet.close()
         }
@@ -321,6 +351,7 @@ class AaCarPresentation(
         }
         split.fraction = share.coerceIn(0f, 0.999f)
         dev.caraalink.settings.AppSettings.setSplitFraction(context, split.fraction)
+        scheduleSplitSettle()
     }
 
     private fun minimizeDock() {
@@ -379,6 +410,7 @@ class AaCarPresentation(
             webPane = null
             host.removeAllViews()
             main.removeCallbacks(webPerfLog)
+            scheduleSplitSettle()
             return
         }
         if (webPane?.target == target) {
@@ -403,6 +435,7 @@ class AaCarPresentation(
         webLogger.log("split open ${target.title} (controls in pane)")
         main.removeCallbacks(webPerfLog)
         main.postDelayed(webPerfLog, 15_000)
+        scheduleSplitSettle()
     }
 
     private fun closeWeb() {
@@ -504,6 +537,7 @@ class AaCarPresentation(
                     splitLayout?.let {
                         dev.caraalink.settings.AppSettings.setSplitFraction(context, it.fraction)
                     }
+                    scheduleSplitSettle()
                     true
                 }
                 else -> true
@@ -514,6 +548,7 @@ class AaCarPresentation(
 
     override fun onStop() {
         main.removeCallbacks(webPerfLog)
+        main.removeCallbacks(splitSettle)
         hideKeyboard()
         fullscreenView?.let { rootView?.removeView(it) }
         fullscreenView = null

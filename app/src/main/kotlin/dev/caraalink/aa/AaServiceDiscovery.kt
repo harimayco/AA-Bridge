@@ -184,7 +184,7 @@ object AaServiceDiscovery {
         val defaultRes = if (AppSettings.videoDownscale720p(context)) {
             if (portrait) AaResolution.R720X1280 else AaResolution.R1280X720
         } else if (portrait) AaResolution.R1080X1920 else AaResolution.R1920X1080
-        val resolution = if (customWh != null) {
+        val baseResolution = if (customWh != null) {
             val (w, h) = customWh
             candidates.minByOrNull { kotlin.math.abs(it.width * it.height - w * h) } ?: defaultRes
         } else if (preview) {
@@ -193,6 +193,20 @@ object AaServiceDiscovery {
             } ?: defaultRes
         } else {
             defaultRes
+        }
+        // Split: give AA the shape of the pane it will actually occupy. AA has no mid-session
+        // renegotiation, so this is only read at handshake time -- a reconnect is what makes it
+        // take effect, and that fires once the split has settled, never while dragging.
+        val paneW = dev.caraalink.aa.AaSplitTarget.width()
+        val paneH = dev.caraalink.aa.AaSplitTarget.height()
+        val resolution = if (paneW > 0 && paneH > 0 && !preview) {
+            val paneAspect = paneW.toFloat() / paneH
+            AaResolution.values()
+                .filter { (it.height > it.width) == (paneH > paneW) }
+                .minByOrNull { kotlin.math.abs(it.width.toFloat() / it.height - paneAspect) }
+                ?: baseResolution
+        } else {
+            baseResolution
         }
         val frameRate = if (AppSettings.frameRate(context) >= 60) FPS_60 else FPS_30
         // Same principle as Custom resolution above: a manually-set DPI is
@@ -223,7 +237,10 @@ object AaServiceDiscovery {
         // exclusive: FIT relies on the margin for a clean no-letterbox fit;
         // FILL needs the full uncropped frame to crop from itself.
         val (widthMargin, heightMargin) = if (AppSettings.aaAutoCrop(context) && AppSettings.aaFillMode(context) == AppSettings.AaFillMode.FIT) {
-            autoMargin(resolution, dev.caraalink.link.CarScreenInfo.width, dev.caraalink.link.CarScreenInfo.height)
+            // In a split the pane, not the whole panel, is what AA has to fit into.
+            val cropWidth = if (paneW > 0) paneW else dev.caraalink.link.CarScreenInfo.width
+            val cropHeight = if (paneH > 0) paneH else dev.caraalink.link.CarScreenInfo.height
+            autoMargin(resolution, cropWidth, cropHeight)
         } else 0 to 0
         return Config(
             resolution = resolution, frameRate = frameRate, density = density,

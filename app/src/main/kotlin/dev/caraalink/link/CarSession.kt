@@ -127,6 +127,7 @@ class CarSession(
         pollThread = null
         AndroidAutoServer.cancelNeedsTap(context)
         dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged = null
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled = null
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
         if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
@@ -361,6 +362,24 @@ class CarSession(
             dev.caraalink.aa.AaSessionProbe.active?.stop()
             // A warm restart needs a moment for gearhead to tear down the old session.
             aaWatchdog.postDelayed({ if (mayAutoOpenAa(released, display.screen)) openAndroidAuto() }, 1500)
+        }
+        // The split settled on a new pane size, or was closed (0,0). AA cannot renegotiate its
+        // resolution mid-session, so the session reconnects once per settled layout -- never per
+        // drag frame, and never twice for the same size.
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled = { width, height ->
+            if (width <= 0 || height <= 0) {
+                if (dev.caraalink.aa.AaSplitTarget.active) {
+                    dev.caraalink.aa.AaSplitTarget.clear()
+                    logger.log("split closed -- reconnecting AA at full panel")
+                    dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged?.invoke()
+                }
+            } else if (dev.caraalink.aa.AaSplitTarget.shouldReconnect(width, height)) {
+                logger.log(
+                    "split settled ${width}x$height -- reconnecting AA " +
+                        "(#${dev.caraalink.aa.AaSplitTarget.reconnects})",
+                )
+                dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged?.invoke()
+            }
         }
         val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
         val fillMode = dev.caraalink.settings.AppSettings.aaFillMode(context)

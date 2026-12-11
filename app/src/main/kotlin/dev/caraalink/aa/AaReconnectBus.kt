@@ -13,4 +13,11 @@ package dev.caraalink.aa
 object AaReconnectBus {
     @Volatile
     var onVideoSettingsChanged: (() -> Unit)? = null
+
+    /**
+     * The split settled on a new pane size (or was closed, reported as 0,0). AA cannot renegotiate
+     * resolution mid-session, so the active session reconnects exactly once per settled layout.
+     */
+    @Volatile
+    var onSplitSettled: ((width: Int, height: Int) -> Unit)? = null
 }
