@@ -99,7 +99,7 @@ class CarKeyboard(
 
     private fun keyView(label: String): TextView = TextView(context).apply {
         text = label
-        textSize = 16f
+        textSize = 18f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         isClickable = true
@@ -127,7 +127,7 @@ class CarKeyboard(
     }
 
     private fun keyParams(weight: Float) =
-        LayoutParams(0, MATCH_PARENT, weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        LayoutParams(0, MATCH_PARENT, weight).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) }
 
     private fun rowParams() = LayoutParams(MATCH_PARENT, 0, 1f)
 

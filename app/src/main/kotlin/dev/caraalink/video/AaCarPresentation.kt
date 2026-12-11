@@ -508,7 +508,9 @@ class AaCarPresentation(
         pane.focusPage()
         val kb = dev.caraalink.web.CarKeyboard(context) { code, meta -> pane.sendKey(code, meta) }
         val available = rootView?.height ?: 0
-        val h = if (available > 0) minOf(dp(210), available / 2) else dp(190)
+        // Taller than before on purpose: five rows in 210dp gave ~42dp keys, where a small touch
+        // offset is the difference between the letter you aimed at and the one above it.
+        val h = if (available > 0) minOf(dp(300), available / 2) else dp(260)
         val lp = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             h,

@@ -143,10 +143,31 @@ class CarDisplay(
         val view = presentation?.window?.decorView ?: return@post
         val now = SystemClock.uptimeMillis()
         if (action == MotionEvent.ACTION_DOWN) touchDownAt = now
-        val ev = MotionEvent.obtain(touchDownAt, now, action, x, y, 0)
+        // dispatchTouchEvent wants coordinates in this view's own space. The decor view is not
+        // always at (0,0) on the display -- a window inset shifts it -- and an offset that is
+        // invisible on a 64dp button lands on the wrong row of a keyboard.
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        if (!loggedTouchGeometry) {
+            loggedTouchGeometry = true
+            logger.log(
+                "touch geometry: decor=${view.width}x${view.height} " +
+                    "at (${location[0]},${location[1]})",
+            )
+        }
+        val ev = MotionEvent.obtain(
+            touchDownAt,
+            now,
+            action,
+            x - location[0],
+            y - location[1],
+            0,
+        )
         view.dispatchTouchEvent(ev)
         ev.recycle()
     }
+
+    private var loggedTouchGeometry = false
 
     /** Draws the current screen again, so a still picture still gives the encoder a fresh frame. */
     fun redraw() = main.post { presentation?.window?.decorView?.invalidate() }
