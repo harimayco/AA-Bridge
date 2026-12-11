@@ -199,8 +199,16 @@ object AaServiceDiscovery {
         // take effect, and that fires once the split has settled, never while dragging.
         val paneW = dev.caraalink.aa.AaSplitTarget.width()
         val paneH = dev.caraalink.aa.AaSplitTarget.height()
-        val resolution = if (paneW > 0 && paneH > 0 && !preview) {
-            val paneAspect = paneW.toFloat() / paneH
+        val panelW = dev.caraalink.link.CarScreenInfo.width
+        val panelH = dev.caraalink.link.CarScreenInfo.height
+        val paneAspect = if (paneH > 0) paneW.toFloat() / paneH else 0f
+        val panelAspect = if (panelH > 0) panelW.toFloat() / panelH else 0f
+        // A target that is essentially the panel's own shape is not a split. Treating one as a
+        // split only risks carrying a stale size into a fresh session -- which is exactly how a
+        // disconnected car came back with a portrait session on a landscape panel.
+        val fromSplit = paneW > 0 && paneH > 0 && !preview &&
+            (panelAspect <= 0f || kotlin.math.abs(paneAspect - panelAspect) > 0.05f)
+        val resolution = if (fromSplit) {
             AaResolution.values()
                 .filter { (it.height > it.width) == (paneH > paneW) }
                 .minByOrNull { kotlin.math.abs(it.width.toFloat() / it.height - paneAspect) }

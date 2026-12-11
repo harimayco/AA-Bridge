@@ -40,6 +40,9 @@ class CarSession(
     private val display = CarDisplay(context, onOpenAa = { openAndroidAuto() })
 
     init {
+        // A session always starts full-panel. A split target left over from the previous session
+        // would otherwise be negotiated again -- portrait AA on a landscape panel, centred with bars.
+        dev.caraalink.aa.AaSplitTarget.clear()
         // The YouTube / TV tiles Android Auto offers are separate components in this same
         // process; this is the only route they have to the presentation on the car's screen.
         dev.caraalink.web.WebLauncherBus.attach(
@@ -128,6 +131,7 @@ class CarSession(
         AndroidAutoServer.cancelNeedsTap(context)
         dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged = null
         dev.caraalink.aa.AaReconnectBus.onSplitSettled = null
+        dev.caraalink.aa.AaSplitTarget.clear()
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
         if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
