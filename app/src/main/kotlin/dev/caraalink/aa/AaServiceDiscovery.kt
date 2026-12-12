@@ -353,7 +353,11 @@ object AaServiceDiscovery {
             .int(2, config.touchHeight)
             .build()
 
-        val inputSource = AaProtobuf.Writer()
+        val inputSourceWriter = AaProtobuf.Writer()
+        // keycodes_supported (repeated). AA ignores a key event it was not told to expect, so the
+        // media keys the steering wheel sends have to be advertised before any can arrive.
+        for (keycode in AaMediaButtons.SUPPORTED_KEYCODES) inputSourceWriter.int(1, keycode)
+        val inputSource = inputSourceWriter
             .message(2, touchscreen)                 // touchscreen (repeated)
             .build()
 

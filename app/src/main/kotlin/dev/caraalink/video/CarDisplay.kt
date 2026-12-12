@@ -101,6 +101,13 @@ class CarDisplay(
         (presentation as? AaCarPresentation)?.showWeb(null)
     }
 
+    /**
+     * A media key from the steering wheel. True when the web pane took it; false means Android Auto
+     * should get it. Called on the main thread, and never blocks on the page.
+     */
+    fun webMediaKey(code: Int): Boolean =
+        (presentation as? AaCarPresentation)?.webMediaKey(code) ?: false
+
     /** What is on screen now, for the launcher to tell a redundant request from a real one. */
     fun currentWebTarget(): dev.caraalink.web.WebTarget? = webTarget
 

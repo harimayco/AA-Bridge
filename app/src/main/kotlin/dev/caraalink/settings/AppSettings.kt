@@ -199,6 +199,15 @@ object AppSettings {
         prefs(context).getBoolean("web_skip_ads", true)
 
     /**
+     * Whether the app listens for the steering wheel's Next/Previous/Play-pause.
+     *
+     * It has to hold a media session to hear them, and while that session is up it is a candidate
+     * for the phone's media buttons -- so it is a setting, not a fact.
+     */
+    fun aaMediaButtons(context: Context): Boolean =
+        prefs(context).getBoolean("aa_media_buttons", true)
+
+    /**
      * Where the on-screen keyboard sits while typing in the car.
      *
      * True (default): full screen width, across both panes -- the widest keys on a screen the

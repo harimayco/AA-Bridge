@@ -90,6 +90,11 @@
             android:title="Auto-crop to car screen shape"
             android:summary="Computes the AA video crop automatically from this car's real screen size, instead of a plain letterbox. Turn off if the picture looks worse than Fit/Fill alone."
             android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="aa_media_buttons"
+            android:title="Steering wheel media buttons"
+            android:summary="Next, previous and play/pause from the wheel go to the web panel when it is open, and to Android Auto otherwise. Needs the phone paired to the head unit over Bluetooth -- the USB link carries touch only. Turn off if another player on the phone loses its buttons."
+            android:defaultValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Web panel">

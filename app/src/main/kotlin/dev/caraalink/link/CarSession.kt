@@ -38,11 +38,16 @@ class CarSession(
     private var pxc: PxcChannel? = null
     private val features = CarFeatures(context)
     private val display = CarDisplay(context, onOpenAa = { openAndroidAuto() })
+    private val mediaButtons = dev.caraalink.aa.AaMediaButtons(context, logger) { onMediaKey(it) }
 
     init {
         // A session always starts full-panel. A split target left over from the previous session
         // would otherwise be negotiated again -- portrait AA on a landscape panel, centred with bars.
         dev.caraalink.aa.AaSplitTarget.clear()
+        // Steering-wheel buttons do not travel over CarbitLink (its link carries touch only); they
+        // arrive over Bluetooth, if the phone is paired with the unit. One session for the whole
+        // car session, released below so it never takes buttons from other apps while idle.
+        if (dev.caraalink.settings.AppSettings.aaMediaButtons(context)) mediaButtons.start()
         // The YouTube / TV tiles Android Auto offers are separate components in this same
         // process; this is the only route they have to the presentation on the car's screen.
         dev.caraalink.web.WebLauncherBus.attach(
@@ -125,6 +130,7 @@ class CarSession(
 
     private fun release() {
         released = true
+        mediaButtons.release()
         aaWatchdog.removeCallbacksAndMessages(null)
         dev.caraalink.web.WebLauncherBus.detach()
         pollThread?.interrupt()
@@ -605,6 +611,28 @@ class CarSession(
     override fun onKey(key: Int) {
         logger.log("car key $key")
         if (key == MirrorControlChannel.KEY_HOME || key == MirrorControlChannel.KEY_BACK) closeAa()
+    }
+
+    /**
+     * A key from the steering wheel, arriving over Bluetooth rather than over CarbitLink.
+     *
+     * The pane the driver is looking at wins: with the web panel open, Next has to move the video he
+     * is watching, so it is tapped in the page itself. Otherwise the key goes to Android Auto, where
+     * it reaches whichever music app is playing. Neither side can make this choice alone -- Android
+     * Auto only knows about its own media, and the page only knows about itself.
+     */
+    private fun onMediaKey(code: Int) {
+        if (display.webMediaKey(code)) {
+            logger.log("media key $code -> web pane")
+            return
+        }
+        val probe = dev.caraalink.aa.AaSessionProbe.active
+        if (probe == null) {
+            logger.log("media key $code ignored: no Android Auto session")
+            return
+        }
+        logger.log("media key $code -> Android Auto")
+        probe.sendKey(code)
     }
 
     override fun onDataStreamOpen(stream: MirrorStream) {

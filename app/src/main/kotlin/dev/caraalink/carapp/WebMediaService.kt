@@ -63,8 +63,12 @@ abstract class WebMediaService : MediaBrowserService() {
         logger.log("onCreate ${target.title}")
         session = MediaSession(this, "aabridge-${target.name.lowercase()}").apply {
             setFlags(
-                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
-                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
+                // Deliberately NOT FLAG_HANDLES_MEDIA_BUTTONS: the steering wheel's keys belong to
+                // AaMediaButtons, which owns the routing decision for the whole car session. With
+                // this flag set, this session (activated later, when Android Auto browses the
+                // tiles) would win the buttons and silently swallow Next/Previous. Android Auto
+                // drives this session through its token, which the flag does not affect.
+                MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
             )
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = openSplit(auto = false)

@@ -496,9 +496,77 @@ class WebPane(
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))
     }
 
+    /**
+     * A steering-wheel media key, aimed at the page.
+     *
+     * Next and previous are handled by **tapping the player's own buttons**: YouTube ignores
+     * scripted clicks because the event is not trusted (proven while building the ad skipper), so
+     * the button is measured in the page and a real tap is sent at those coordinates. Play/pause
+     * needs no trust, so it drives the video element directly.
+     *
+     * Everything happens asynchronously; a page with no such control (the TV list, for instance)
+     * logs it and the press is simply over.
+     */
+    fun mediaKey(code: Int) {
+        val script = when (code) {
+            KeyEvent.KEYCODE_MEDIA_NEXT -> tapControl(".ytp-next-button") to "next"
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> tapControl(".ytp-prev-button") to "previous"
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> videoAction("toggle") to "play/pause"
+            KeyEvent.KEYCODE_MEDIA_PLAY -> videoAction("play") to "play"
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> videoAction("pause") to "pause"
+            else -> null
+        } ?: return
+        val (js, what) = script
+        web.evaluateJavascript(js) { raw ->
+            val value = raw?.trim()?.trim('"').orEmpty()
+            if (value.isEmpty() || value == "null") {
+                logger.log("media $what: the page has no control for it")
+                return@evaluateJavascript
+            }
+            if (what == "next" || what == "previous") {
+                val parts = value.split(',')
+                val x = parts.getOrNull(0)?.toFloatOrNull()
+                val y = parts.getOrNull(1)?.toFloatOrNull()
+                if (x == null || y == null) {
+                    logger.log("media $what: button has no usable size")
+                } else {
+                    logger.log("media $what: tapping the player's own button")
+                    tapAt(x, y)
+                }
+            } else {
+                logger.log("media $what: video is now $value")
+            }
+        }
+    }
+
+    /** Centre of a player button in device pixels, or empty when the page has none. */
+    private fun tapControl(selector: String): String = """
+        (function(){
+          var b = document.querySelector('$selector');
+          if (!b) return '';
+          var r = b.getBoundingClientRect();
+          if (r.width < 8 || r.height < 8) return '';
+          var dpr = window.devicePixelRatio || 1;
+          return Math.round((r.left + r.width / 2) * dpr) + ',' +
+                 Math.round((r.top + r.height / 2) * dpr);
+        })()
+    """.trimIndent()
+
+    /** "toggle", "play" or "pause", applied to the page's own video element. */
+    private fun videoAction(action: String): String = """
+        (function(){
+          var v = document.querySelector('video');
+          if (!v) return '';
+          if ('$action' === 'toggle') { if (v.paused) v.play(); else v.pause(); }
+          else if ('$action' === 'play') { if (v.paused) v.play(); }
+          else { if (!v.paused) v.pause(); }
+          return v.paused ? 'paused' : 'playing';
+        })()
+    """.trimIndent()
+
     private fun tapAt(x: Float, y: Float) {
         if (x < 0f || y < 0f || x > web.width || y > web.height) {
-            logger.log("ad: skip point ${x.toInt()},${y.toInt()} outside the pane")
+            logger.log("tap at ${x.toInt()},${y.toInt()} outside the pane")
             return
         }
         val now = android.os.SystemClock.uptimeMillis()
@@ -510,7 +578,7 @@ class WebPane(
             val up = MotionEvent.obtain(now, upAt, MotionEvent.ACTION_UP, x, y, 0)
             web.dispatchTouchEvent(up)
             up.recycle()
-            logger.log("ad: skip tapped at ${x.toInt()},${y.toInt()}")
+            logger.log("tapped at ${x.toInt()},${y.toInt()}")
         }, 60)
     }
 

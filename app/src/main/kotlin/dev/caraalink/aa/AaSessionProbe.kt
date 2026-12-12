@@ -270,6 +270,44 @@ class AaSessionProbe(
         sendTouch(listOf(Triple(x, y, pointerId)), 0, action)
     }
 
+    /**
+     * One key press, sent to the phone's Android Auto session (Next, Previous, Play/Pause).
+     *
+     * Wire shape: `InputReport{ key_event=4{ keys=1{ keycode=1, down=2, metastate=3, longpress=4 } } }`,
+     * DOWN then UP, on the INPUT_SOURCE channel -- the same report that already carries touches.
+     * **UNVERIFIED**: this project has never sent a key event before, so the field numbers come from
+     * the AA protos and not from a confirmed exchange. A wrong field is ignored by AA rather than
+     * fatal, so the worst case is "the wheel still does nothing"; the log line says whether we sent.
+     */
+    fun sendKey(keycode: Int) {
+        val channel = activeChannel ?: return
+        runCatching {
+            touchExecutor.execute {
+                for (down in booleanArrayOf(true, false)) {
+                    val key = AaProtobuf.Writer()
+                        .int(1, keycode)
+                        .bool(2, down)
+                        .int(3, 0)                 // metastate
+                        .bool(4, false)            // longpress
+                        .build()
+                    val keyEvent = AaProtobuf.Writer().message(1, key).build()
+                    val report = AaProtobuf.Writer()
+                        .varint(1, System.nanoTime() / 1000)   // timestamp (us)
+                        .message(4, keyEvent)
+                        .build()
+                    runCatching {
+                        channel.sendChannelSpecific(
+                            AaServiceDiscovery.CHANNEL_INPUT_SOURCE,
+                            AaFraming.MSG_INPUT_REPORT,
+                            report,
+                        )
+                    }.onFailure { logger.log("sendKey $keycode failed: $it") }
+                }
+                logger.log("TX INPUT key $keycode")
+            }
+        } // Rejected once stop() ran.
+    }
+
     /** Makes a live phone send something, so the watchdog can tell a still screen from a dead session. */
     fun ping() {
         val channel = activeChannel ?: return
@@ -514,7 +552,9 @@ class AaSessionProbe(
             var nightSensorStarted = false
             var nightSent: Boolean? = null
             fun sendNightIfChanged() {
-                val night = NightMode.current(context) ?: return
+                // Never null now: with no location it falls back to the time zone's own sun time,
+                // so a session started at night no longer stays on the day theme.
+                val night = NightMode.current(context)
                 if (night == nightSent) return
                 nightSent = night
                 logger.log("TX SENSOR_EVENT night=$night")

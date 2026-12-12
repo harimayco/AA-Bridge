@@ -473,6 +473,19 @@ class AaCarPresentation(
     fun aaSurface(): Surface? = surface
 
     /**
+     * A steering-wheel media key, aimed at the web pane.
+     *
+     * Returns false when no pane is open, so the caller can send it to Android Auto instead. This
+     * runs on the main thread (media buttons arrive there) and does not wait for the page: the
+     * pane reports what happened to the log by itself.
+     */
+    fun webMediaKey(code: Int): Boolean {
+        val pane = webPane ?: return false
+        pane.mediaKey(code)
+        return true
+    }
+
+    /**
      * Applies a newly negotiated AA video size **without rebuilding anything on screen**.
      *
      * A reconnect used to dismiss the presentation, which took the web pane with it and reloaded
