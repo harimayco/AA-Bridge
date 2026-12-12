@@ -153,6 +153,9 @@ class WebPane(
                 installFocusWatcher()
                 if (dev.caraalink.settings.AppSettings.webSkipAds(context)) installAdSkipper()
                 refreshNav()
+                // The verdict on a site that may refuse to play (Netflix most of all) is its final
+                // URL and title, so it is recorded once per load instead of being guessed at.
+                logger.log("loaded $url title=${view.title ?: ""}")
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {

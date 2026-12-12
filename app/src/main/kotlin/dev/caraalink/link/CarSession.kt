@@ -48,12 +48,10 @@ class CarSession(
         // arrive over Bluetooth, if the phone is paired with the unit. One session for the whole
         // car session, released below so it never takes buttons from other apps while idle.
         if (dev.caraalink.settings.AppSettings.aaMediaButtons(context)) mediaButtons.start()
-        // The YouTube / TV tiles Android Auto offers are separate components in this same
+        // The YouTube / TV / Netflix / Vidio tiles in the dock are separate views in this same
         // process; this is the only route they have to the presentation on the car's screen.
         dev.caraalink.web.WebLauncherBus.attach(
             onOpen = { target -> display.openWeb(target) },
-            onClose = { display.closeWeb() },
-            current = { display.currentWebTarget() },
         )
     }
 
