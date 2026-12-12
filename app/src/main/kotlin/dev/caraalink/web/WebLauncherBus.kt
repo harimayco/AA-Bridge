@@ -15,12 +15,16 @@ object WebLauncherBus {
     @Volatile
     private var open: ((WebTarget) -> Unit)? = null
 
+    @Volatile
+    private var reloadPane: (() -> Unit)? = null
+
     /** Chosen before a car session existed; delivered as soon as one attaches. */
     @Volatile
     private var pending: WebTarget? = null
 
-    fun attach(onOpen: (WebTarget) -> Unit) {
+    fun attach(onOpen: (WebTarget) -> Unit, onReload: () -> Unit) {
         open = onOpen
+        reloadPane = onReload
         pending?.let {
             pending = null
             onOpen(it)
@@ -29,11 +33,17 @@ object WebLauncherBus {
 
     fun detach() {
         open = null
+        reloadPane = null
     }
 
     /** The driver chose this. Always honoured. */
     fun request(target: WebTarget) {
         val handler = open
         if (handler == null) pending = target else handler(target)
+    }
+
+    /** A sign-in or cookie import happened on the phone; the pane on the car should see it. */
+    fun reload() {
+        reloadPane?.invoke()
     }
 }

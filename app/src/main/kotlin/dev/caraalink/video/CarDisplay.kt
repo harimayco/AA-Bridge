@@ -107,6 +107,9 @@ class CarDisplay(
     fun webMediaKey(code: Int): Boolean =
         (presentation as? AaCarPresentation)?.webMediaKey(code) ?: false
 
+    /** Reloads the pane, so a sign-in done on the phone shows up on the car's screen. */
+    fun reloadWeb() = main.post { (presentation as? AaCarPresentation)?.reloadWeb() }
+
     /** The AA surface already on screen, for a reconnect that must not rebuild the presentation. */
     fun currentAaSurface(): android.view.Surface? =
         (presentation as? AaCarPresentation)?.aaSurface()

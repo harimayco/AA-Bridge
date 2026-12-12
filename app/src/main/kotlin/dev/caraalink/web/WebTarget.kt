@@ -6,14 +6,30 @@ package dev.caraalink.web
  * Kept as an enum rather than a free URL string so the pane can never be pointed somewhere a caller
  * invented at runtime, and so every entry has a name and a mark for the dock's tiles and the bar.
  *
- * Two of them are known to be difficult and are logged rather than promised: Netflix's web player
- * insists on DRM and an approved browser, and Vidio may want a sign-in. The pane reports the final
- * URL and title of every page it finishes loading, so "it does not work" can be read from the log
- * instead of guessed at.
+ * [loginUrl] is where the phone-side sign-in screen starts. It is a separate address from [url] on
+ * purpose: the point of that screen is the form, and hunting for the account menu on a mobile site
+ * is exactly the friction it exists to remove. TV has no account, so its login URL is its own page.
  */
-enum class WebTarget(val url: String, val title: String, val iconRes: Int) {
-    YOUTUBE("https://m.youtube.com", "YouTube", dev.caraalink.R.drawable.ic_web_youtube),
-    NETFLIX("https://www.netflix.com/browse", "Netflix", dev.caraalink.R.drawable.ic_web_netflix),
-    TV("https://tv-digital-id.local/", "TV Live ID", dev.caraalink.R.drawable.ic_web_tv),
-    VIDIO("https://www.vidio.com", "Vidio", dev.caraalink.R.drawable.ic_web_vidio),
+enum class WebTarget(
+    val url: String,
+    val title: String,
+    val iconRes: Int,
+    val loginUrl: String,
+) {
+    YOUTUBE(
+        "https://m.youtube.com", "YouTube", dev.caraalink.R.drawable.ic_web_youtube,
+        "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F",
+    ),
+    NETFLIX(
+        "https://www.netflix.com/browse", "Netflix", dev.caraalink.R.drawable.ic_web_netflix,
+        "https://www.netflix.com/login",
+    ),
+    TV(
+        "https://tv-digital-id.local/", "TV Live ID", dev.caraalink.R.drawable.ic_web_tv,
+        "https://tv-digital-id.local/",
+    ),
+    VIDIO(
+        "https://www.vidio.com", "Vidio", dev.caraalink.R.drawable.ic_web_vidio,
+        "https://www.vidio.com/users/sign_in",
+    ),
 }

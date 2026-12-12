@@ -328,6 +328,11 @@ class WebPane(
         showBar()
     }
 
+    /** Reload the page: used after cookies were imported or a sign-in happened on the phone. */
+    fun reload() {
+        web.reload()
+    }
+
     private fun hideBar() {
         bar.visibility = View.GONE
         showPill.visibility = View.VISIBLE

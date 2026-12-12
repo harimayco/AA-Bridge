@@ -485,6 +485,13 @@ class AaCarPresentation(
         return true
     }
 
+    /** Reloads the pane after a sign-in or a cookie import done on the phone. */
+    fun reloadWeb(): Boolean {
+        val pane = webPane ?: return false
+        pane.reload()
+        return true
+    }
+
     /**
      * Applies a newly negotiated AA video size **without rebuilding anything on screen**.
      *

@@ -52,6 +52,7 @@ class CarSession(
         // process; this is the only route they have to the presentation on the car's screen.
         dev.caraalink.web.WebLauncherBus.attach(
             onOpen = { target -> display.openWeb(target) },
+            onReload = { display.reloadWeb() },
         )
     }
 

@@ -44,8 +44,8 @@ fun gitSha(): String = runCatching {
  * Version stamped into BuildConfig and into the release tag, so both come from one place.
  * `-PversionCode=…` / `-PversionName=…` let CI stamp a release without editing this file.
  */
-val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 28
-val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "1.5.10-beta2"
+val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 29
+val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "1.5.10-beta3"
 
 /**
  * Where the in-app update check looks for releases.
@@ -144,4 +144,6 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:5.11.0")
+    // Android ships org.json in the platform; a plain JVM test needs the real library to parse.
+    testImplementation("org.json:json:20240303")
 }

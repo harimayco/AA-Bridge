@@ -92,7 +92,7 @@
         <!-- Phone-side sign-in for the WebView session the car pane reuses. -->
         <activity
             android:name=".web.WebLoginActivity"
-            android:label="@string/web_login"
+            android:label="@string/web_login_screen"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false" />
 
