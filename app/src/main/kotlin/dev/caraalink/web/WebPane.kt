@@ -132,7 +132,7 @@ class WebPane(
 
     init {
         setBackgroundColor(Color.BLACK)
-        WebProfile.apply(web)
+        WebProfile.apply(web, desktop = target.desktopSite)
         web.addJavascriptInterface(PageSignal(), "AaBridgeHud")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -156,6 +156,7 @@ class WebPane(
                 // The verdict on a site that may refuse to play (Netflix most of all) is its final
                 // URL and title, so it is recorded once per load instead of being guessed at.
                 logger.log("loaded $url title=${view.title ?: ""}")
+                if (target.desktopSite) logPageVerdict()
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -571,6 +572,29 @@ class WebPane(
           return v.paused ? 'paused' : 'playing';
         })()
     """.trimIndent()
+
+    /**
+     * Records what the page itself says when it refuses to play.
+     *
+     * Netflix answers a browser it will not support with a page, not an error code, so the only
+     * honest way to report "it does not work" is to read that page. Read-only, one call per load.
+     */
+    private fun logPageVerdict() {
+        web.evaluateJavascript(
+            """
+            (function(){
+              var t = (document.body && document.body.innerText ? document.body.innerText : '').toLowerCase();
+              if (t.indexOf('browser is not supported') >= 0) return 'browser-not-supported';
+              if (t.indexOf('unsupported browser') >= 0) return 'unsupported-browser';
+              if (t.indexOf('netflix app') >= 0) return 'asks-for-the-app';
+              return '';
+            })()
+            """.trimIndent(),
+        ) { raw ->
+            val verdict = raw?.trim()?.trim('"').orEmpty()
+            if (verdict.isNotEmpty()) logger.log("${target.title}: the page says $verdict")
+        }
+    }
 
     private fun tapAt(x: Float, y: Float) {
         if (x < 0f || y < 0f || x > web.width || y > web.height) {
