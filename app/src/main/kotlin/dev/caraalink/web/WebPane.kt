@@ -21,6 +21,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -54,11 +56,11 @@ class WebPane(
 
     private val bar = LinearLayout(context)
     private val titleView = TextView(context)
-    private val backButton = TextView(context)
-    private val forwardButton = TextView(context)
-    private val homeButton = TextView(context)
-    private val fullButton = TextView(context)
-    private val showPill = TextView(context)
+    private val backButton = ImageButton(context)
+    private val forwardButton = ImageButton(context)
+    private val homeButton = ImageButton(context)
+    private val fullButton = ImageButton(context)
+    private val showPill = ImageButton(context)
     private var lastAdSeenAt = 0L
     private var lastAdSkipAt = 0L
     private var lastAdProbeAt = 0L
@@ -216,10 +218,10 @@ class WebPane(
         bar.setPadding(dp(6), dp(2), dp(6), dp(2))
 
         backButton.id = View.generateViewId()
-        configure(backButton, "←", 22f) { if (web.canGoBack()) web.goBack() }
+        icon(backButton, BarIcon.Kind.BACK) { if (web.canGoBack()) web.goBack() }
         forwardButton.id = View.generateViewId()
-        configure(forwardButton, "→", 22f) { if (web.canGoForward()) web.goForward() }
-        val reload = TextView(context).also { configure(it, "⟳", 22f) { web.reload() } }
+        icon(forwardButton, BarIcon.Kind.FORWARD) { if (web.canGoForward()) web.goForward() }
+        val reload = ImageButton(context).also { icon(it, BarIcon.Kind.RELOAD) { web.reload() } }
 
         titleView.apply {
             text = target.title
@@ -232,11 +234,11 @@ class WebPane(
         }
 
         homeButton.id = View.generateViewId()
-        configure(homeButton, "⌂", 22f) { web.loadUrl(target.url) }
+        icon(homeButton, BarIcon.Kind.HOME) { web.loadUrl(target.url) }
         fullButton.id = View.generateViewId()
-        configure(fullButton, "⤢", 22f) { onFullWeb() }
-        val close = TextView(context).also { configure(it, "✕", 22f) { onClose() } }
-        val hide = TextView(context).also { configure(it, "▾", 20f) { hideBar() } }
+        icon(fullButton, BarIcon.Kind.EXPAND) { onFullWeb() }
+        val close = ImageButton(context).also { icon(it, BarIcon.Kind.CLOSE) { onClose() } }
+        val hide = ImageButton(context).also { icon(it, BarIcon.Kind.CHEVRON_DOWN) { hideBar() } }
 
         bar.addView(backButton, barParams())
         bar.addView(forwardButton, barParams())
@@ -251,14 +253,14 @@ class WebPane(
 
     private fun barParams() = LinearLayout.LayoutParams(dp(BUTTON_DP), MATCH_PARENT)
 
-    private fun configure(view: TextView, label: String, size: Float, onClick: () -> Unit) {
-        view.text = label
-        view.textSize = size
-        view.setTextColor(Color.WHITE)
-        view.gravity = Gravity.CENTER
-        view.isClickable = true
-        view.background = keyBackground()
-        view.setOnClickListener { onClick() }
+    /** Every control is a drawn icon, never a typed character: see [BarIcon]. */
+    private fun icon(button: ImageButton, kind: BarIcon.Kind, onClick: () -> Unit) {
+        button.setImageDrawable(BarIcon(kind))
+        button.scaleType = ImageView.ScaleType.FIT_CENTER
+        button.setPadding(dp(10), dp(10), dp(10), dp(10))
+        button.background = keyBackground()
+        button.isClickable = true
+        button.setOnClickListener { onClick() }
     }
 
     /** Drops the optional controls as the pane narrows; the title takes whatever is left. */
@@ -302,12 +304,11 @@ class WebPane(
      */
     private fun buildShowPill() {
         showPill.apply {
-            text = "▴"
-            textSize = 16f
-            setTextColor(Color.parseColor("#E8F3F0"))
-            gravity = Gravity.CENTER
-            isClickable = true
+            setImageDrawable(BarIcon(BarIcon.Kind.CHEVRON_UP))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             background = round(Color.parseColor("#CC0B0F0E"), dp(14).toFloat())
+            isClickable = true
             setOnClickListener { showBar() }
             visibility = View.GONE
         }

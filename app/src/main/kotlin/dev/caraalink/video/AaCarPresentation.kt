@@ -107,13 +107,18 @@ class AaCarPresentation(
         val usable = split.width - dp(SplitLayout.DIVIDER_DP)
         val height = split.height
         if (usable <= 0 || height <= 0) return@Runnable
-        val aaWidth = (usable * split.fraction).toInt().coerceAtLeast(1)
-        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth, height)
+        val aaWidth = (usable * split.fraction).toInt()
+        // Below this the pane cannot show Android Auto at all -- "web full screen" is exactly this
+        // case, fraction 0. Reporting a 1-pixel pane made the phone negotiate margins for a sliver,
+        // which killed the session and sent it into a reconnect loop. Say "hidden" instead and leave
+        // the running session alone until the pane comes back.
+        val visible = aaWidth >= dp(MIN_AA_DP)
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth.coerceAtLeast(1), height, visible)
     }
 
     private val closeSplitReport = Runnable {
         val split = splitLayout ?: return@Runnable
-        if (!split.webVisible) dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0)
+        if (!split.webVisible) dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0, false)
     }
 
     private fun scheduleSplitSettle() {
@@ -419,21 +424,39 @@ class AaCarPresentation(
     ) {
         val host = webHost ?: return
         if (view == null) {
-            fullscreenView?.let { host.removeView(it) }
+            fullscreenView?.let { previous -> (previous.parent as? ViewGroup)?.removeView(previous) }
             fullscreenView = null
             fullscreenCallback = null
             return
         }
-        if (fullscreenView != null) return
+        // A page that asks for full screen twice without hiding in between used to be answered by
+        // silently dropping the second request -- leaving the WebView convinced it was never
+        // hidden, and the next exit threw on the main thread. Hide the old one properly first.
+        fullscreenView?.let { previous ->
+            runCatching { fullscreenCallback?.onCustomViewHidden() }
+            (previous.parent as? ViewGroup)?.removeView(previous)
+        }
+        fullscreenView = null
+        fullscreenCallback = null
+        // The lifted view is owned by the WebView but can still arrive with a parent; adding it
+        // twice throws IllegalStateException in the middle of a video.
+        (view.parent as? ViewGroup)?.removeView(view)
+        if (!runCatching {
+                host.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }.isSuccess
+        ) {
+            webLogger.log("fullscreen view could not be attached -- ignoring")
+            runCatching { callback?.onCustomViewHidden() }
+            return
+        }
         fullscreenView = view
         fullscreenCallback = callback
-        host.addView(
-            view,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
         view.bringToFront()
     }
 
@@ -506,7 +529,9 @@ class AaCarPresentation(
 
     private fun closeWeb() {
         if (fullscreenView != null) {
-            fullscreenCallback?.onCustomViewHidden()
+            // Hiding the custom view after the pane's WebView is gone throws inside the platform;
+            // closing the pane while a video was full screen used to take the app down with it.
+            runCatching { fullscreenCallback?.onCustomViewHidden() }
             fullscreenView = null
             fullscreenCallback = null
         }
@@ -655,7 +680,7 @@ class AaCarPresentation(
         hideKeyboard()
         // Tell the page it is no longer full screen; otherwise YouTube comes back still thinking
         // it is, and the next video opens into a black rectangle.
-        fullscreenCallback?.onCustomViewHidden()
+        runCatching { fullscreenCallback?.onCustomViewHidden() }
         fullscreenView?.let { rootView?.removeView(it) }
         fullscreenView = null
         fullscreenCallback = null
@@ -668,4 +693,12 @@ class AaCarPresentation(
     private fun dp(v: Int) = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics,
     ).toInt()
+
+    private companion object {
+        /**
+         * Narrowest pane worth handing to Android Auto. Below it the picture is a few pixels of
+         * nothing, and negotiating for it costs a session.
+         */
+        const val MIN_AA_DP = 96
+    }
 }

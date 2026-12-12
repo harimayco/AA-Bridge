@@ -136,7 +136,7 @@ class AppSheet(context: Context) : FrameLayout(context) {
 
         addView(
             TextView(context).apply {
-                text = "▴  Tampilkan bar web"
+                text = "Tampilkan bar web"
                 textSize = 17f
                 setTextColor(MUTED)
                 gravity = Gravity.CENTER_VERTICAL
