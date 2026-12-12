@@ -5,9 +5,11 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.JavascriptInterface
@@ -18,6 +20,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -44,10 +47,18 @@ class WebPane(
     private val onEditable: (Boolean) -> Unit,
     /** The page itself went full screen (HTML5 video); the presentation owns where that view goes. */
     private val onHtmlFullscreen: (android.view.View?, android.webkit.WebChromeClient.CustomViewCallback?) -> Unit,
-) : LinearLayout(context) {
+) : FrameLayout(context) {
 
     private val web = WebView(context)
     private val logger = dev.caraalink.diagnostics.DiagnosticLogger(context, "web-pane")
+
+    private val bar = LinearLayout(context)
+    private val titleView = TextView(context)
+    private val backButton = TextView(context)
+    private val forwardButton = TextView(context)
+    private val homeButton = TextView(context)
+    private val fullButton = TextView(context)
+    private val showPill = TextView(context)
     private var lastAdSeenAt = 0L
     private var lastAdSkipAt = 0L
     private var lastAdProbeAt = 0L
@@ -118,7 +129,6 @@ class WebPane(
     }
 
     init {
-        orientation = VERTICAL
         setBackgroundColor(Color.BLACK)
         WebProfile.apply(web)
         web.addJavascriptInterface(PageSignal(), "AaBridgeHud")
@@ -140,6 +150,11 @@ class WebPane(
             override fun onPageFinished(view: WebView, url: String) {
                 installFocusWatcher()
                 if (dev.caraalink.settings.AppSettings.webSkipAds(context)) installAdSkipper()
+                refreshNav()
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                refreshNav()
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -151,6 +166,10 @@ class WebPane(
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 request.deny()
+            }
+
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                setTitle(title)
             }
 
             /**
@@ -165,37 +184,159 @@ class WebPane(
                 onHtmlFullscreen(null, null)
             }
         }
-        addView(web, LayoutParams(MATCH_PARENT, 0, 1f))
-        addView(buildControls(), LayoutParams(MATCH_PARENT, dp(CONTROLS_DP)))
+        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        addView(column, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        column.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        column.addView(buildBar(), LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)))
+        buildShowPill()
+        // The bar sheds its optional controls as the pane narrows, instead of squeezing everything
+        // into a strip too small to hit.
+        addOnLayoutChangeListener { _, l, _, r, _, _, _, oldL, oldR ->
+            if (r - l != oldR - oldL) applyBarLayout(r - l)
+        }
+        if (dev.caraalink.settings.AppSettings.webBarHidden(context)) hideBar() else showBar()
         // Load after the first layout pass: starting a heavy page while the pane is still being
         // measured competes with the AA decoder, which is the busiest thing on the phone.
         post { web.loadUrl(target.url) }
         logger.log("open ${target.title} ${target.url}")
     }
 
-    private fun buildControls(): LinearLayout {
-        val row = LinearLayout(context).apply {
-            orientation = HORIZONTAL
+    /**
+     * The bar: navigation on the left, the page title in the middle, actions on the right.
+     *
+     * Only four controls are unconditional -- back, reload, close, hide. Forward, home and
+     * fullscreen are added when the pane is wide enough for them, and forward only while the page
+     * actually has somewhere to go. A button that does nothing teaches the driver to distrust the
+     * whole row, and a narrow pane cannot afford the width anyway.
+     */
+    private fun buildBar(): LinearLayout {
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.setBackgroundColor(Color.parseColor("#121917"))
+        bar.setPadding(dp(6), dp(2), dp(6), dp(2))
+
+        backButton.id = View.generateViewId()
+        configure(backButton, "←", 22f) { if (web.canGoBack()) web.goBack() }
+        forwardButton.id = View.generateViewId()
+        configure(forwardButton, "→", 22f) { if (web.canGoForward()) web.goForward() }
+        val reload = TextView(context).also { configure(it, "⟳", 22f) { web.reload() } }
+
+        titleView.apply {
+            text = target.title
+            textSize = 16f
+            setTextColor(Color.parseColor("#C9D6D2"))
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#121917"))
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(8), 0, dp(8), 0)
         }
-        // Two buttons only: every other action lives in the dock's sheet, so the pane keeps its
-        // pixels and nothing is crammed into a narrow split.
-        row.addView(button("⤢") { onFullWeb() }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        row.addView(TextView(context), LinearLayout.LayoutParams(0, 1, 1f))
-        row.addView(button("✕") { onClose() }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        return row
+
+        homeButton.id = View.generateViewId()
+        configure(homeButton, "⌂", 22f) { web.loadUrl(target.url) }
+        fullButton.id = View.generateViewId()
+        configure(fullButton, "⤢", 22f) { onFullWeb() }
+        val close = TextView(context).also { configure(it, "✕", 22f) { onClose() } }
+        val hide = TextView(context).also { configure(it, "▾", 20f) { hideBar() } }
+
+        bar.addView(backButton, barParams())
+        bar.addView(forwardButton, barParams())
+        bar.addView(reload, barParams())
+        bar.addView(titleView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        bar.addView(homeButton, barParams())
+        bar.addView(fullButton, barParams())
+        bar.addView(close, barParams())
+        bar.addView(hide, barParams())
+        return bar
     }
 
-    private fun button(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = label
-        textSize = 24f
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        isClickable = true
-        background = keyBackground()
-        setOnClickListener { onClick() }
+    private fun barParams() = LinearLayout.LayoutParams(dp(BUTTON_DP), MATCH_PARENT)
+
+    private fun configure(view: TextView, label: String, size: Float, onClick: () -> Unit) {
+        view.text = label
+        view.textSize = size
+        view.setTextColor(Color.WHITE)
+        view.gravity = Gravity.CENTER
+        view.isClickable = true
+        view.background = keyBackground()
+        view.setOnClickListener { onClick() }
+    }
+
+    /** Drops the optional controls as the pane narrows; the title takes whatever is left. */
+    private fun applyBarLayout(widthPx: Int) {
+        val width = if (widthPx > 0) widthPx else resources.displayMetrics.widthPixels
+        val wide = width >= dp(300)
+        val wider = width >= dp(340)
+        fullButton.visibility = if (wide) View.VISIBLE else View.GONE
+        homeButton.visibility = if (wider) View.VISIBLE else View.GONE
+        refreshNav()
+        logger.log("bar layout: width=${width}dp=${width / resources.displayMetrics.density} forward=${forwardButton.visibility == View.VISIBLE}")
+    }
+
+    /** A disabled button must look and behave disabled, not silently swallow the tap. */
+    private fun refreshNav() {
+        val canBack = web.canGoBack()
+        backButton.alpha = if (canBack) 1f else 0.35f
+        backButton.isClickable = canBack
+        // Forward earns its width only while there is somewhere to go: on YouTube's mobile site
+        // that is almost never, and a permanently dead button devalues the whole row.
+        val canForward = width >= dp(300) && web.canGoForward()
+        forwardButton.visibility = if (canForward) View.VISIBLE else View.GONE
+        forwardButton.alpha = if (canForward) 1f else 0.35f
+        forwardButton.isClickable = canForward
+    }
+
+    private fun setTitle(raw: String?) {
+        val text = raw?.trim().orEmpty()
+        val shown = when {
+            text.isEmpty() -> target.title
+            text.length > 40 -> text.take(40).trimEnd() + "…"
+            else -> text
+        }
+        titleView.text = shown
+    }
+
+    /**
+     * The way back when the bar is hidden: a small pill in the middle of the pane's bottom edge,
+     * overlaying the page rather than taking its height. Not a full-width tab -- that reads as part
+     * of the page -- and not in a corner, where the draggable dock can sit on top of it.
+     */
+    private fun buildShowPill() {
+        showPill.apply {
+            text = "▴"
+            textSize = 16f
+            setTextColor(Color.parseColor("#E8F3F0"))
+            gravity = Gravity.CENTER
+            isClickable = true
+            background = round(Color.parseColor("#CC0B0F0E"), dp(14).toFloat())
+            setOnClickListener { showBar() }
+            visibility = View.GONE
+        }
+        addView(
+            showPill,
+            LayoutParams(dp(64), dp(44), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(10)
+            },
+        )
+    }
+
+    /** Used by the dock's sheet, so the bar can always be recovered from a place that is always there. */
+    fun revealBar() {
+        showBar()
+    }
+
+    private fun hideBar() {
+        bar.visibility = View.GONE
+        showPill.visibility = View.VISIBLE
+        dev.caraalink.settings.AppSettings.setWebBarHidden(context, true)
+        logger.log("bar hidden")
+    }
+
+    private fun showBar() {
+        bar.visibility = View.VISIBLE
+        showPill.visibility = View.GONE
+        dev.caraalink.settings.AppSettings.setWebBarHidden(context, false)
+        if (width > 0) applyBarLayout(width)
+        logger.log("bar shown")
     }
 
     private fun keyBackground(): StateListDrawable = StateListDrawable().apply {
@@ -384,6 +525,7 @@ class WebPane(
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private companion object {
-        const val CONTROLS_DP = 76
+        const val BAR_DP = 52
+        const val BUTTON_DP = 48
     }
 }

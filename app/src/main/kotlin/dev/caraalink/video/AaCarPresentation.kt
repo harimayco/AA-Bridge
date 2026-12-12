@@ -324,6 +324,10 @@ class AaCarPresentation(
             minimizeDock()
             sheet.close()
         }
+        sheet.onShowBar = {
+            webPane?.revealBar()
+            sheet.close()
+        }
         sheet.onDismiss = { sheet.close() }
         this.sheet = sheet
         root.addView(

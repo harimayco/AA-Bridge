@@ -228,6 +228,13 @@ object AppSettings {
      * resolution whose shape matches the pane, "landscape" keeps AA's usual wide layout and accepts
      * the letterboxing that comes with it.
      */
+    /** The web pane's bottom bar was folded away by the driver; a small pill brings it back. */
+    fun webBarHidden(context: Context): Boolean = prefs(context).getBoolean("web_bar_hidden", false)
+
+    fun setWebBarHidden(context: Context, hidden: Boolean) {
+        prefs(context).edit().putBoolean("web_bar_hidden", hidden).apply()
+    }
+
     fun aaSplitLayout(context: Context): String =
         prefs(context).getString("aa_split_layout", "auto") ?: "auto"
 
