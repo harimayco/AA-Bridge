@@ -92,31 +92,16 @@
         <!-- Phone-side sign-in for the WebView session the car pane reuses. -->
         <activity
             android:name=".web.WebLoginActivity"
-            android:label="@string/web_login"
+            android:label="@string/web_login_screen"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false" />
 
-        <!-- Each service is one tile in the Android Auto app list, named by android:label.
-             They play nothing; the item they expose opens the split on the car's screen. -->
-        <service
-            android:name=".carapp.YoutubeMediaService"
-            android:exported="true"
-            android:icon="@drawable/ic_web_youtube"
-            android:label="YouTube">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".carapp.TvMediaService"
-            android:exported="true"
-            android:icon="@drawable/ic_web_tv"
-            android:label="TV Live ID">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
+        <!-- No MediaBrowserService on purpose.
+             Two of them used to put YouTube and TV Live ID in Android Auto's app list. That list is
+             exactly what Android Auto shows for any media browser, so they could not be hidden
+             while they existed, and a unit that re-asks for the list on every refresh kept
+             reopening the pane by itself. The web pane is opened from the floating dock instead,
+             where the driver actually asks for it. -->
 
 
         <service

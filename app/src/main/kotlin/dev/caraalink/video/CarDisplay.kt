@@ -97,12 +97,18 @@ class CarDisplay(
 
     fun closeWeb() = main.post {
         webTarget = null
-        dev.caraalink.web.WebLauncherBus.noteClosed()
         (presentation as? AaCarPresentation)?.showWeb(null)
     }
 
-    /** What is on screen now, for the launcher to tell a redundant request from a real one. */
-    fun currentWebTarget(): dev.caraalink.web.WebTarget? = webTarget
+    /**
+     * A media key from the steering wheel. True when the web pane took it; false means Android Auto
+     * should get it. Called on the main thread, and never blocks on the page.
+     */
+    fun webMediaKey(code: Int): Boolean =
+        (presentation as? AaCarPresentation)?.webMediaKey(code) ?: false
+
+    /** Reloads the pane, so a sign-in done on the phone shows up on the car's screen. */
+    fun reloadWeb() = main.post { (presentation as? AaCarPresentation)?.reloadWeb() }
 
     /** The AA surface already on screen, for a reconnect that must not rebuild the presentation. */
     fun currentAaSurface(): android.view.Surface? =
@@ -137,10 +143,7 @@ class CarDisplay(
             onSurface = { s -> aaOnSurface?.invoke(s) },
             onTouch = { pointers, actionIndex, action -> aaOnTouch?.invoke(pointers, actionIndex, action) },
             initialWeb = webTarget,
-            onWebClosed = {
-                webTarget = null
-                dev.caraalink.web.WebLauncherBus.noteClosed()
-            },
+            onWebClosed = { webTarget = null },
             onRequestWeb = { target -> openWeb(target) },
         )
     }

@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- The Netflix mark: dark card, the red N built from two uprights and a diagonal. -->
+    <path
+        android:fillColor="#141414"
+        android:pathData="M9,4 L39,4 A5,5 0 0 1 44,9 L44,39 A5,5 0 0 1 39,44 L9,44 A5,5 0 0 1 4,39 L4,9 A5,5 0 0 1 9,4 Z" />
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M12,11 L18,11 L18,37 L12,37 Z" />
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M30,11 L36,11 L36,37 L30,37 Z" />
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M18,11 L23,11 L30,29 L30,37 L25,37 Z" />
+</vector>

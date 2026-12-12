@@ -132,7 +132,7 @@ class WebPane(
 
     init {
         setBackgroundColor(Color.BLACK)
-        WebProfile.apply(web)
+        WebProfile.apply(web, desktop = target.desktopSite)
         web.addJavascriptInterface(PageSignal(), "AaBridgeHud")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -153,6 +153,10 @@ class WebPane(
                 installFocusWatcher()
                 if (dev.caraalink.settings.AppSettings.webSkipAds(context)) installAdSkipper()
                 refreshNav()
+                // The verdict on a site that may refuse to play (Netflix most of all) is its final
+                // URL and title, so it is recorded once per load instead of being guessed at.
+                logger.log("loaded $url title=${view.title ?: ""}")
+                if (target.desktopSite) logPageVerdict()
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -167,7 +171,23 @@ class WebPane(
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                request.deny()
+                // WebView asks the embedding app before it will play DRM at all (Widevine arrives
+                // as RESOURCE_PROTECTED_MEDIA_ID). This handler used to deny everything, and that
+                // is precisely what makes Netflix, Vidio premium, and any other protected stream
+                // stop with "protected content" -- the page loads, the player runs, and the licence
+                // never resolves.
+                //
+                // Protected media is the one capability granted: it is playback, not access to the
+                // microphone or the camera, and this pane needs neither. Everything else stays
+                // denied, including anything asking for both.
+                val drm = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+                if (drm.isNotEmpty()) {
+                    request.grant(drm.toTypedArray())
+                    logger.log("granted protected media (DRM) to the page")
+                } else {
+                    logger.log("denied ${request.resources.joinToString()}")
+                    request.deny()
+                }
             }
 
             override fun onReceivedTitle(view: WebView, title: String?) {
@@ -201,7 +221,19 @@ class WebPane(
         // measured competes with the AA decoder, which is the busiest thing on the phone.
         post { web.loadUrl(target.url) }
         logger.log("open ${target.title} ${target.url}")
+        if (target.desktopSite) {
+            // Evidence for the next round: whether the phone can do Widevine at all, independent of
+            // what the page decides. False means no site with protected content will ever play here.
+            logger.log("${target.title}: device widevine=${widevineAvailable()}")
+        }
     }
+
+    /** Whether this device exposes the Widevine DRM scheme, which is what a WebView needs for EME. */
+    private fun widevineAvailable(): Boolean = runCatching {
+        android.media.MediaDrm.isCryptoSchemeSupported(
+            java.util.UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"),
+        )
+    }.getOrDefault(false)
 
     /**
      * The bar: navigation on the left, the page title in the middle, actions on the right.
@@ -323,6 +355,11 @@ class WebPane(
     /** Used by the dock's sheet, so the bar can always be recovered from a place that is always there. */
     fun revealBar() {
         showBar()
+    }
+
+    /** Reload the page: used after cookies were imported or a sign-in happened on the phone. */
+    fun reload() {
+        web.reload()
     }
 
     private fun hideBar() {
@@ -496,9 +533,100 @@ class WebPane(
         web.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, metaState))
     }
 
+    /**
+     * A steering-wheel media key, aimed at the page.
+     *
+     * Next and previous are handled by **tapping the player's own buttons**: YouTube ignores
+     * scripted clicks because the event is not trusted (proven while building the ad skipper), so
+     * the button is measured in the page and a real tap is sent at those coordinates. Play/pause
+     * needs no trust, so it drives the video element directly.
+     *
+     * Everything happens asynchronously; a page with no such control (the TV list, for instance)
+     * logs it and the press is simply over.
+     */
+    fun mediaKey(code: Int) {
+        val script = when (code) {
+            KeyEvent.KEYCODE_MEDIA_NEXT -> tapControl(".ytp-next-button") to "next"
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> tapControl(".ytp-prev-button") to "previous"
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> videoAction("toggle") to "play/pause"
+            KeyEvent.KEYCODE_MEDIA_PLAY -> videoAction("play") to "play"
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> videoAction("pause") to "pause"
+            else -> null
+        } ?: return
+        val (js, what) = script
+        web.evaluateJavascript(js) { raw ->
+            val value = raw?.trim()?.trim('"').orEmpty()
+            if (value.isEmpty() || value == "null") {
+                logger.log("media $what: the page has no control for it")
+                return@evaluateJavascript
+            }
+            if (what == "next" || what == "previous") {
+                val parts = value.split(',')
+                val x = parts.getOrNull(0)?.toFloatOrNull()
+                val y = parts.getOrNull(1)?.toFloatOrNull()
+                if (x == null || y == null) {
+                    logger.log("media $what: button has no usable size")
+                } else {
+                    logger.log("media $what: tapping the player's own button")
+                    tapAt(x, y)
+                }
+            } else {
+                logger.log("media $what: video is now $value")
+            }
+        }
+    }
+
+    /** Centre of a player button in device pixels, or empty when the page has none. */
+    private fun tapControl(selector: String): String = """
+        (function(){
+          var b = document.querySelector('$selector');
+          if (!b) return '';
+          var r = b.getBoundingClientRect();
+          if (r.width < 8 || r.height < 8) return '';
+          var dpr = window.devicePixelRatio || 1;
+          return Math.round((r.left + r.width / 2) * dpr) + ',' +
+                 Math.round((r.top + r.height / 2) * dpr);
+        })()
+    """.trimIndent()
+
+    /** "toggle", "play" or "pause", applied to the page's own video element. */
+    private fun videoAction(action: String): String = """
+        (function(){
+          var v = document.querySelector('video');
+          if (!v) return '';
+          if ('$action' === 'toggle') { if (v.paused) v.play(); else v.pause(); }
+          else if ('$action' === 'play') { if (v.paused) v.play(); }
+          else { if (!v.paused) v.pause(); }
+          return v.paused ? 'paused' : 'playing';
+        })()
+    """.trimIndent()
+
+    /**
+     * Records what the page itself says when it refuses to play.
+     *
+     * Netflix answers a browser it will not support with a page, not an error code, so the only
+     * honest way to report "it does not work" is to read that page. Read-only, one call per load.
+     */
+    private fun logPageVerdict() {
+        web.evaluateJavascript(
+            """
+            (function(){
+              var t = (document.body && document.body.innerText ? document.body.innerText : '').toLowerCase();
+              if (t.indexOf('browser is not supported') >= 0) return 'browser-not-supported';
+              if (t.indexOf('unsupported browser') >= 0) return 'unsupported-browser';
+              if (t.indexOf('netflix app') >= 0) return 'asks-for-the-app';
+              return '';
+            })()
+            """.trimIndent(),
+        ) { raw ->
+            val verdict = raw?.trim()?.trim('"').orEmpty()
+            if (verdict.isNotEmpty()) logger.log("${target.title}: the page says $verdict")
+        }
+    }
+
     private fun tapAt(x: Float, y: Float) {
         if (x < 0f || y < 0f || x > web.width || y > web.height) {
-            logger.log("ad: skip point ${x.toInt()},${y.toInt()} outside the pane")
+            logger.log("tap at ${x.toInt()},${y.toInt()} outside the pane")
             return
         }
         val now = android.os.SystemClock.uptimeMillis()
@@ -510,7 +638,7 @@ class WebPane(
             val up = MotionEvent.obtain(now, upAt, MotionEvent.ACTION_UP, x, y, 0)
             web.dispatchTouchEvent(up)
             up.recycle()
-            logger.log("ad: skip tapped at ${x.toInt()},${y.toInt()}")
+            logger.log("tapped at ${x.toInt()},${y.toInt()}")
         }, 60)
     }
 
