@@ -28,6 +28,7 @@ class AppSheet(context: Context) : FrameLayout(context) {
     var onSwap: () -> Unit = {}
     var onKeyboard: () -> Unit = {}
     var onHideDock: () -> Unit = {}
+    var onShowBar: () -> Unit = {}
     var onDismiss: () -> Unit = {}
 
     /** 1 = Android Auto only, 0 = web only. */
@@ -132,6 +133,19 @@ class AppSheet(context: Context) : FrameLayout(context) {
             LinearLayout.LayoutParams(0, dp(64), 1f),
         )
         addView(actions)
+
+        addView(
+            TextView(context).apply {
+                text = "Tampilkan bar web"
+                textSize = 17f
+                setTextColor(MUTED)
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                setPadding(dp(12), 0, 0, 0)
+                setOnClickListener { onShowBar() }
+            },
+            LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { topMargin = dp(6) },
+        )
     }
 
     private fun section(text: String) = TextView(context).apply {

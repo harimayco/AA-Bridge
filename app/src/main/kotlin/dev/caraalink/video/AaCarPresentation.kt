@@ -73,7 +73,12 @@ class AaCarPresentation(
     private var fullscreenView: android.view.View? = null
     private var fullscreenCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
     private var fractionBeforeFullscreen = 0.5f
-    private var lastDividerAt = 0L
+    private var dragLine: View? = null
+    private var dragFraction = 0.5f
+
+    /** A drag never squashes a pane to nothing; presets may still go all the way. */
+    private val minDrag = 0.12f
+    private val maxDrag = 0.88f
 
     /** Logged 15 s after opening, so a capture shows AA's frame rate with the pane actually running. */
     private val webPerfLog = object : Runnable {
@@ -92,19 +97,35 @@ class AaCarPresentation(
     private val splitSettle = Runnable {
         val split = splitLayout ?: return@Runnable
         if (!split.webVisible) {
-            dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0)
+            // Closing is not final: a driver often closes and reopens within a few seconds. Report
+            // it immediately and AA reconnects to the full panel and back again -- two black
+            // screens for one round trip.
+            main.removeCallbacks(closeSplitReport)
+            main.postDelayed(closeSplitReport, 2500)
             return@Runnable
         }
         val usable = split.width - dp(SplitLayout.DIVIDER_DP)
         val height = split.height
         if (usable <= 0 || height <= 0) return@Runnable
-        val aaWidth = (usable * split.fraction).toInt().coerceAtLeast(1)
-        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth, height)
+        val aaWidth = (usable * split.fraction).toInt()
+        // Below this the pane cannot show Android Auto at all -- "web full screen" is exactly this
+        // case, fraction 0. Reporting a 1-pixel pane made the phone negotiate margins for a sliver,
+        // which killed the session and sent it into a reconnect loop. Say "hidden" instead and leave
+        // the running session alone until the pane comes back.
+        val visible = aaWidth >= dp(MIN_AA_DP)
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth.coerceAtLeast(1), height, visible)
+    }
+
+    private val closeSplitReport = Runnable {
+        val split = splitLayout ?: return@Runnable
+        if (!split.webVisible) dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(0, 0, false)
     }
 
     private fun scheduleSplitSettle() {
+        main.removeCallbacks(closeSplitReport)
         main.removeCallbacks(splitSettle)
-        main.postDelayed(splitSettle, 900)
+        // Long enough that the driver can nudge the divider twice without paying two reconnects.
+        main.postDelayed(splitSettle, 1_500)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -211,10 +232,11 @@ class AaCarPresentation(
             // exactly as the protocol doc describes.
             val contentWidth = (videoWidth - widthMargin).coerceAtLeast(1)
             val contentHeight = (videoHeight - heightMargin).coerceAtLeast(1)
-            // In a split the pane is not 16:9, so fitting leaves bars. Fill (crop) while splitting
-            // so Android Auto uses the whole pane; outside a split the owner's own setting applies.
-            val fill = splitLayout?.webVisible == true ||
-                dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL
+            // Never crop just because a split is open. Forcing Fill here meant that dragging the
+            // pane narrower sliced the edges off Android Auto's own UI -- the picture was "filling"
+            // the panel by losing content. Fit is the honest default and the owner's own setting
+            // still decides; the reconnect on a real aspect change is what removes the bars.
+            val fill = dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL
             val scale = if (fill) {
                 maxOf(aw.toFloat() / contentWidth, ah.toFloat() / contentHeight)
             } else {
@@ -269,6 +291,16 @@ class AaCarPresentation(
             ),
         )
 
+        // The line that follows the finger while the divider is dragged. Nothing is resized until
+        // the finger lifts, so a drag costs no layout passes and cannot make AA stutter.
+        val line = View(context).apply {
+            setBackgroundColor(Color.parseColor("#FF8FD3D0"))
+            elevation = dp(12).toFloat()
+            visibility = View.GONE
+        }
+        dragLine = line
+        root.addView(line, FrameLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT))
+
         // One dock, one sheet. Everything the split can do lives here instead of in a strip of
         // small buttons that had to fit a narrow pane and never did.
         val sheet = dev.caraalink.web.AppSheet(context)
@@ -295,6 +327,10 @@ class AaCarPresentation(
         }
         sheet.onHideDock = {
             minimizeDock()
+            sheet.close()
+        }
+        sheet.onShowBar = {
+            webPane?.revealBar()
             sheet.close()
         }
         sheet.onDismiss = { sheet.close() }
@@ -326,6 +362,18 @@ class AaCarPresentation(
                 dev.caraalink.settings.AppSettings.dockX(context),
                 dev.caraalink.settings.AppSettings.dockY(context),
             )
+        }
+        // The panel can change size (a reconnect, a different car), which would otherwise leave the
+        // dock at coordinates that are no longer on screen.
+        root.addOnLayoutChangeListener { _, _, _, r, b, _, _, oldR, oldB ->
+            if (r != oldR || b != oldB) {
+                dock.placeWithin(
+                    r,
+                    b,
+                    dev.caraalink.settings.AppSettings.dockX(context),
+                    dev.caraalink.settings.AppSettings.dockY(context),
+                )
+            }
         }
 
         dev.caraalink.diagnostics.PerfStats.attachHud(context, root)
@@ -376,21 +424,39 @@ class AaCarPresentation(
     ) {
         val host = webHost ?: return
         if (view == null) {
-            fullscreenView?.let { host.removeView(it) }
+            fullscreenView?.let { previous -> (previous.parent as? ViewGroup)?.removeView(previous) }
             fullscreenView = null
             fullscreenCallback = null
             return
         }
-        if (fullscreenView != null) return
+        // A page that asks for full screen twice without hiding in between used to be answered by
+        // silently dropping the second request -- leaving the WebView convinced it was never
+        // hidden, and the next exit threw on the main thread. Hide the old one properly first.
+        fullscreenView?.let { previous ->
+            runCatching { fullscreenCallback?.onCustomViewHidden() }
+            (previous.parent as? ViewGroup)?.removeView(previous)
+        }
+        fullscreenView = null
+        fullscreenCallback = null
+        // The lifted view is owned by the WebView but can still arrive with a parent; adding it
+        // twice throws IllegalStateException in the middle of a video.
+        (view.parent as? ViewGroup)?.removeView(view)
+        if (!runCatching {
+                host.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }.isSuccess
+        ) {
+            webLogger.log("fullscreen view could not be attached -- ignoring")
+            runCatching { callback?.onCustomViewHidden() }
+            return
+        }
         fullscreenView = view
         fullscreenCallback = callback
-        host.addView(
-            view,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
         view.bringToFront()
     }
 
@@ -463,7 +529,9 @@ class AaCarPresentation(
 
     private fun closeWeb() {
         if (fullscreenView != null) {
-            fullscreenCallback?.onCustomViewHidden()
+            // Hiding the custom view after the pane's WebView is gone throws inside the platform;
+            // closing the pane while a video was full screen used to take the app down with it.
+            runCatching { fullscreenCallback?.onCustomViewHidden() }
             fullscreenView = null
             fullscreenCallback = null
         }
@@ -536,47 +604,86 @@ class AaCarPresentation(
      * than the encoder can send frames, for no visible gain.
      */
     private fun buildDivider(): View {
-        val holder = FrameLayout(context).apply { setBackgroundColor(Color.parseColor("#12000000")) }
-        val line = View(context).apply { setBackgroundColor(Color.parseColor("#66FFFFFF")) }
+        val holder = FrameLayout(context).apply { setBackgroundColor(Color.parseColor("#22000000")) }
+        // A hairline plus a centred knob: on a head unit the grab target has to look grabbable,
+        // not like a seam between two panes.
+        val line = View(context).apply { setBackgroundColor(Color.parseColor("#668FD3D0")) }
         holder.addView(
             line,
-            FrameLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
+            FrameLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
         )
+        val knob = View(context).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#FF8FD3D0"))
+            }
+        }
+        holder.addView(knob, FrameLayout.LayoutParams(dp(10), dp(56), Gravity.CENTER))
         holder.setOnTouchListener { _, ev ->
+            val split = splitLayout ?: return@setOnTouchListener false
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> true
-                MotionEvent.ACTION_MOVE -> {
-                    val now = SystemClock.uptimeMillis()
-                    if (now - lastDividerAt >= 30) {
-                        lastDividerAt = now
-                        val split = splitLayout
-                        if (split != null) {
-                            val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
-                            val aaWidth = split.getChildAt(0).width
-                            split.fraction = (aaWidth + ev.x) / usable.toFloat()
-                        }
-                    }
+                MotionEvent.ACTION_DOWN -> {
+                    dragFraction = split.fraction.coerceIn(minDrag, maxDrag)
+                    webLogger.log("drag start ${(dragFraction * 100).toInt()}% webFirst=${split.webFirst}")
+                    showDragLine(dragFraction)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    splitLayout?.let {
-                        dev.caraalink.settings.AppSettings.setSplitFraction(context, it.fraction)
-                    }
+                MotionEvent.ACTION_MOVE -> {
+                    // Only the line moves while the finger is down. Resizing the panes live meant a
+                    // layout pass for AA, the WebView and the encoder on every move, which is what
+                    // made dragging feel heavy and imprecise.
+                    val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+                    // Reference the divider's own left edge, not the AA pane's width: after "swap
+                    // sides" AA is on the right, and the old maths dragged the line to the mirror
+                    // image of the finger.
+                    val fingerX = holder.left + ev.x
+                    val dividerFraction = fingerX / usable.toFloat()
+                    val aaFraction = if (split.webFirst) 1f - dividerFraction else dividerFraction
+                    dragFraction = aaFraction.coerceIn(minDrag, maxDrag)
+                    showDragLine(dragFraction)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    hideDragLine()
+                    // One relayout, once, after the driver has decided.
+                    split.fraction = dragFraction
+                    dev.caraalink.settings.AppSettings.setSplitFraction(context, split.fraction)
+                    webLogger.log("drag end ${(dragFraction * 100).toInt()}%")
                     scheduleSplitSettle()
                     true
                 }
-                else -> true
+                else -> false
             }
         }
         return holder
     }
 
+    private fun showDragLine(aaFraction: Float) {
+        val split = splitLayout ?: return
+        val line = dragLine ?: return
+        val usable = (split.width - dp(SplitLayout.DIVIDER_DP)).coerceAtLeast(2)
+        // The line marks where the divider would sit, which is mirrored when AA is on the right.
+        val dividerX = if (split.webFirst) usable * (1f - aaFraction) else usable * aaFraction
+        line.visibility = View.VISIBLE
+        line.x = dividerX + (dp(SplitLayout.DIVIDER_DP) - dp(3)) / 2f
+    }
+
+    private fun hideDragLine() {
+        dragLine?.visibility = View.GONE
+    }
+
     override fun onStop() {
         main.removeCallbacks(webPerfLog)
         main.removeCallbacks(splitSettle)
+        main.removeCallbacks(closeSplitReport)
         hideKeyboard()
+        // Tell the page it is no longer full screen; otherwise YouTube comes back still thinking
+        // it is, and the next video opens into a black rectangle.
+        runCatching { fullscreenCallback?.onCustomViewHidden() }
         fullscreenView?.let { rootView?.removeView(it) }
         fullscreenView = null
+        fullscreenCallback = null
         webPane?.destroy()
         webPane = null
         webHost?.removeAllViews()
@@ -586,4 +693,12 @@ class AaCarPresentation(
     private fun dp(v: Int) = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics,
     ).toInt()
+
+    private companion object {
+        /**
+         * Narrowest pane worth handing to Android Auto. Below it the picture is a few pixels of
+         * nothing, and negotiating for it costs a session.
+         */
+        const val MIN_AA_DP = 96
+    }
 }

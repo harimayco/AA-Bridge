@@ -40,11 +40,15 @@ class CarSession(
     private val display = CarDisplay(context, onOpenAa = { openAndroidAuto() })
 
     init {
+        // A session always starts full-panel. A split target left over from the previous session
+        // would otherwise be negotiated again -- portrait AA on a landscape panel, centred with bars.
+        dev.caraalink.aa.AaSplitTarget.clear()
         // The YouTube / TV tiles Android Auto offers are separate components in this same
         // process; this is the only route they have to the presentation on the car's screen.
         dev.caraalink.web.WebLauncherBus.attach(
             onOpen = { target -> display.openWeb(target) },
             onClose = { display.closeWeb() },
+            current = { display.currentWebTarget() },
         )
     }
 
@@ -128,6 +132,7 @@ class CarSession(
         AndroidAutoServer.cancelNeedsTap(context)
         dev.caraalink.aa.AaReconnectBus.onVideoSettingsChanged = null
         dev.caraalink.aa.AaReconnectBus.onSplitSettled = null
+        dev.caraalink.aa.AaSplitTarget.clear()
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
         if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
@@ -151,6 +156,12 @@ class CarSession(
     // --- car home screen actions ---
 
     private var aaDecoder: dev.caraalink.aa.AaVideoDecoder? = null
+
+    /**
+     * True while the web pane owns the whole panel, so there is no Android Auto pane to shape.
+     * Kept so the collapse is logged once instead of on every settle.
+     */
+    private var aaPaneHidden = false
 
     /**
      * Starts the real AA receiver (dev.caraalink.aa.AaSessionProbe -- the
@@ -222,11 +233,14 @@ class CarSession(
      * stays, the AA surface is reused and only the decoder is replaced -- so the only thing that
      * changes is the picture inside the AA pane.
      */
-    private fun reconnectAaKeepingDisplay() {
+    private fun reconnectAaKeepingDisplay(attempt: Int = 1) {
         aaWatchdog.removeCallbacks(aaWatchdogTick)
         dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
         aaDecoder = null
+        // Gearhead holds the previous session for ~2s after it goes away; the normal open path
+        // waits 2s for exactly that reason. Starting a probe inside that window is how the phone
+        // ends up connected to nothing, with Android Auto frozen on its last frame.
         main.postDelayed({
             if (released) return@postDelayed
             val surface = display.currentAaSurface()
@@ -244,20 +258,61 @@ class CarSession(
             )
             val probe = dev.caraalink.aa.AaSessionProbe(context)
             probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
-            probe.onGaveUp = { main.post { onAaNotResponding() } }
+            probe.onGaveUp = {
+                main.post {
+                    if (released) return@post
+                    // Retry quietly. The full "not responding" page would dismiss the presentation
+                    // and take the web pane with it, which looks exactly like a hang.
+                    if (attempt < 4) {
+                        logger.log("AA reconnect attempt $attempt gave up -- retrying")
+                        main.postDelayed({ reconnectAaKeepingDisplay(attempt + 1) }, 2_500)
+                    } else {
+                        logger.log("AA reconnect gave up after $attempt attempts")
+                        onAaNotResponding()
+                    }
+                }
+            }
             probe.start()
-            val decoder = dev.caraalink.aa.AaVideoDecoder(
-                config.resolution.width,
-                config.resolution.height,
-            )
-            decoder.start(surface)
-            aaDecoder = decoder
-            probe.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+            // The decoder is created on the first frame rather than here. A probe attempt that then
+            // fails would otherwise leave a codec holding the surface, and the next attempt's
+            // configure() threw IllegalArgumentException straight into the main thread.
+            attachFirstFrameDecoder(probe, surface, config.resolution.width, config.resolution.height)
             aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
             logger.log(
-                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height}",
+                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height} " +
+                    "(attempt $attempt)",
             )
-        }, 1200)
+        }, 2_600)
+    }
+
+    /**
+     * Creates the decoder when the first frame actually arrives, and never lets a codec failure
+     * reach the main thread.
+     *
+     * Creating it before the session is up left a codec holding the AA surface after a failed
+     * probe, and the next attempt's `configure()` threw `IllegalArgumentException` on the main
+     * thread -- that was the crash in 1.5.5. Both entry points go through here now.
+     */
+    private fun attachFirstFrameDecoder(
+        probe: dev.caraalink.aa.AaSessionProbe?,
+        surface: android.view.Surface,
+        width: Int,
+        height: Int,
+    ) {
+        probe?.attachVideoSink { ts, nal ->
+            val existing = aaDecoder
+            if (existing != null) {
+                existing.feed(ts, nal)
+            } else {
+                val fresh = dev.caraalink.aa.AaVideoDecoder(width, height)
+                if (runCatching { fresh.start(surface) }.isFailure) {
+                    logger.log("AA decoder could not attach to the surface -- dropping frames")
+                } else {
+                    aaDecoder = fresh
+                    fresh.feed(ts, nal)
+                }
+            }
+        }
     }
 
     /** Server listening but every handshake failed: tell the driver, keep retrying. */
@@ -413,19 +468,33 @@ class CarSession(
         // The split settled on a new pane size, or was closed (0,0). AA cannot renegotiate its
         // resolution mid-session, so the session reconnects once per settled layout -- never per
         // drag frame, and never twice for the same size.
-        dev.caraalink.aa.AaReconnectBus.onSplitSettled = { width, height ->
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled = { width, height, visible ->
             if (width <= 0 || height <= 0) {
                 if (dev.caraalink.aa.AaSplitTarget.active) {
                     dev.caraalink.aa.AaSplitTarget.clear()
+                    aaPaneHidden = false
                     logger.log("split closed -- reconnecting AA at full panel")
                     reconnectAaKeepingDisplay()
                 }
-            } else if (dev.caraalink.aa.AaSplitTarget.shouldReconnect(width, height)) {
-                logger.log(
-                    "split settled ${width}x$height -- reconnecting AA " +
-                        "(#${dev.caraalink.aa.AaSplitTarget.reconnects})",
-                )
-                reconnectAaKeepingDisplay()
+            } else if (!visible) {
+                // The web page took the whole panel ("web full screen"), which leaves AA a single
+                // pixel wide. Renegotiating for that is what broke the session: the log shows
+                // "split settled 1x592 -> 720x1280", then EOF, then auto-reconnects that never came
+                // back. A pane this small cannot show AA, so leave the running session alone.
+                if (!aaPaneHidden) {
+                    aaPaneHidden = true
+                    logger.log("AA pane collapsed to ${width}x$height -- keeping the current session")
+                }
+            } else {
+                aaPaneHidden = false
+                val desired = dev.caraalink.aa.AaServiceDiscovery.resolutionForPane(context, width, height)
+                if (dev.caraalink.aa.AaSplitTarget.shouldApply(desired, width, height)) {
+                    logger.log(
+                        "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
+                            "-- reconnecting AA (#${dev.caraalink.aa.AaSplitTarget.reconnects})",
+                    )
+                    reconnectAaKeepingDisplay()
+                }
             }
         }
         val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
@@ -447,10 +516,9 @@ class CarSession(
             heightMargin = config.heightMargin,
             onSurface = { surface ->
                 if (surface != null) {
-                    val dec = dev.caraalink.aa.AaVideoDecoder(config.resolution.width, config.resolution.height)
-                    dec.start(surface)
-                    aaDecoder = dec
-                    myProbe?.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+                    attachFirstFrameDecoder(
+                        myProbe, surface, config.resolution.width, config.resolution.height,
+                    )
                 } else {
                     // End the session for real when leaving AA, not on a restart's teardown.
                     if (display.mode != dev.caraalink.video.CarDisplay.Mode.AA &&

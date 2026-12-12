@@ -217,18 +217,26 @@ object AppSettings {
         prefs(context).edit().putFloat("dock_x", x).putFloat("dock_y", y).apply()
     }
 
-    fun dockHidden(context: Context): Boolean = prefs(context).getBoolean("dock_hidden", false)
-
-    fun setDockHidden(context: Context, hidden: Boolean) {
-        prefs(context).edit().putBoolean("dock_hidden", hidden).apply()
-    }
-
-    /** Minimised, not gone: the dock shrinks to a small tab that is still tappable. */
     fun dockMinimized(context: Context): Boolean = prefs(context).getBoolean("dock_minimized", false)
 
     fun setDockMinimized(context: Context, minimized: Boolean) {
         prefs(context).edit().putBoolean("dock_minimized", minimized).apply()
     }
+
+    /**
+     * How Android Auto should lay itself out inside a split pane: "auto" (default) picks the
+     * resolution whose shape matches the pane, "landscape" keeps AA's usual wide layout and accepts
+     * the letterboxing that comes with it.
+     */
+    /** The web pane's bottom bar was folded away by the driver; a small pill brings it back. */
+    fun webBarHidden(context: Context): Boolean = prefs(context).getBoolean("web_bar_hidden", false)
+
+    fun setWebBarHidden(context: Context, hidden: Boolean) {
+        prefs(context).edit().putBoolean("web_bar_hidden", hidden).apply()
+    }
+
+    fun aaSplitLayout(context: Context): String =
+        prefs(context).getString("aa_split_layout", "auto") ?: "auto"
 
     /** Ratio and side of the split, remembered per phone so it opens the way it was left. */
     fun splitFraction(context: Context): Float = prefs(context).getFloat("split_fraction", 0.55f)
