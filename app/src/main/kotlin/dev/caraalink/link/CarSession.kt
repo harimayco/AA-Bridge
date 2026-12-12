@@ -267,13 +267,25 @@ class CarSession(
                 }
             }
             probe.start()
-            val decoder = dev.caraalink.aa.AaVideoDecoder(
-                config.resolution.width,
-                config.resolution.height,
-            )
-            decoder.start(surface)
-            aaDecoder = decoder
-            probe.attachVideoSink { ts, nal -> aaDecoder?.feed(ts, nal) }
+            // The decoder is created on the first frame rather than here. A probe attempt that then
+            // fails would otherwise leave a codec holding the surface, and the next attempt's
+            // configure() threw IllegalArgumentException straight into the main thread.
+            val width = config.resolution.width
+            val height = config.resolution.height
+            probe.attachVideoSink { ts, nal ->
+                val existing = aaDecoder
+                if (existing != null) {
+                    existing.feed(ts, nal)
+                } else {
+                    val fresh = dev.caraalink.aa.AaVideoDecoder(width, height)
+                    if (runCatching { fresh.start(surface) }.isFailure) {
+                        logger.log("AA decoder could not attach to the surface -- dropping frames")
+                    } else {
+                        aaDecoder = fresh
+                        fresh.feed(ts, nal)
+                    }
+                }
+            }
             aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
             logger.log(
                 "AA reconnected in place at ${config.resolution.width}x${config.resolution.height} " +
