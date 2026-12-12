@@ -227,10 +227,11 @@ class AaCarPresentation(
             // exactly as the protocol doc describes.
             val contentWidth = (videoWidth - widthMargin).coerceAtLeast(1)
             val contentHeight = (videoHeight - heightMargin).coerceAtLeast(1)
-            // In a split the pane is not 16:9, so fitting leaves bars. Fill (crop) while splitting
-            // so Android Auto uses the whole pane; outside a split the owner's own setting applies.
-            val fill = splitLayout?.webVisible == true ||
-                dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL
+            // Never crop just because a split is open. Forcing Fill here meant that dragging the
+            // pane narrower sliced the edges off Android Auto's own UI -- the picture was "filling"
+            // the panel by losing content. Fit is the honest default and the owner's own setting
+            // still decides; the reconnect on a real aspect change is what removes the bars.
+            val fill = dev.caraalink.settings.AppSettings.aaFillMode(context) == dev.caraalink.settings.AppSettings.AaFillMode.FILL
             val scale = if (fill) {
                 maxOf(aw.toFloat() / contentWidth, ah.toFloat() / contentHeight)
             } else {

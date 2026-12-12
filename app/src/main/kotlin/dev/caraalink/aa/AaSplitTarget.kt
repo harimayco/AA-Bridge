@@ -25,6 +25,10 @@ object AaSplitTarget {
     @Volatile
     private var lastResolution: AaServiceDiscovery.AaResolution? = null
 
+    /** Shape last handed to Android Auto, so a resize can be judged against what it already has. */
+    @Volatile
+    private var lastAspect = 0f
+
     @Volatile
     var reconnects: Int = 0
         private set
@@ -53,10 +57,18 @@ object AaSplitTarget {
         width: Int,
         height: Int,
     ): Boolean {
+        val aspect = width.toFloat() / height.coerceAtLeast(1)
+        val classChanged = resolution != lastResolution
+        // The margins that shape Android Auto to the pane are negotiated in the same handshake, so a
+        // pane whose shape drifted far enough needs one reconnect to render at the new shape. Below
+        // this threshold the picture is simply rescaled, and the bars are too small to matter.
+        val drifted = lastAspect > 0f &&
+            kotlin.math.abs(aspect - lastAspect) / lastAspect > ASPECT_DRIFT
         paneWidth = width
         paneHeight = height
-        if (resolution == lastResolution) return false
+        if (!classChanged && !drifted) return false
         lastResolution = resolution
+        lastAspect = aspect
         reconnects += 1
         return true
     }
@@ -66,6 +78,9 @@ object AaSplitTarget {
         paneWidth = 0
         paneHeight = 0
         lastResolution = null
+        lastAspect = 0f
         lastPortraitLayout = null
     }
+
+    private const val ASPECT_DRIFT = 0.08f
 }
