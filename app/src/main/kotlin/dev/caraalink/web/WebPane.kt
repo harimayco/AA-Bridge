@@ -171,7 +171,23 @@ class WebPane(
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                request.deny()
+                // WebView asks the embedding app before it will play DRM at all (Widevine arrives
+                // as RESOURCE_PROTECTED_MEDIA_ID). This handler used to deny everything, and that
+                // is precisely what makes Netflix, Vidio premium, and any other protected stream
+                // stop with "protected content" -- the page loads, the player runs, and the licence
+                // never resolves.
+                //
+                // Protected media is the one capability granted: it is playback, not access to the
+                // microphone or the camera, and this pane needs neither. Everything else stays
+                // denied, including anything asking for both.
+                val drm = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+                if (drm.isNotEmpty()) {
+                    request.grant(drm.toTypedArray())
+                    logger.log("granted protected media (DRM) to the page")
+                } else {
+                    logger.log("denied ${request.resources.joinToString()}")
+                    request.deny()
+                }
             }
 
             override fun onReceivedTitle(view: WebView, title: String?) {
@@ -205,7 +221,19 @@ class WebPane(
         // measured competes with the AA decoder, which is the busiest thing on the phone.
         post { web.loadUrl(target.url) }
         logger.log("open ${target.title} ${target.url}")
+        if (target.desktopSite) {
+            // Evidence for the next round: whether the phone can do Widevine at all, independent of
+            // what the page decides. False means no site with protected content will ever play here.
+            logger.log("${target.title}: device widevine=${widevineAvailable()}")
+        }
     }
+
+    /** Whether this device exposes the Widevine DRM scheme, which is what a WebView needs for EME. */
+    private fun widevineAvailable(): Boolean = runCatching {
+        android.media.MediaDrm.isCryptoSchemeSupported(
+            java.util.UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"),
+        )
+    }.getOrDefault(false)
 
     /**
      * The bar: navigation on the left, the page title in the middle, actions on the right.
