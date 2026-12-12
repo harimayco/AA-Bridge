@@ -39,6 +39,9 @@ enum class WebTarget(
     ),
     VIDIO(
         "https://www.vidio.com", "Vidio", dev.caraalink.R.drawable.ic_web_vidio,
-        "https://www.vidio.com/users/sign_in",
+        // Verified against the live site: this is the real login page ("Halaman Login - Login
+        // Vidio.com"). /users/sign_in is NOT it -- Vidio reads that as a user channel called
+        // "sign_in" and lands on "Streaming Channel Mr 2026", a page about nobody.
+        "https://m.vidio.com/users/login",
     ),
 }
