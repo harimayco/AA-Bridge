@@ -72,6 +72,8 @@ class AaCarPresentation(
     private var lastTarget: WebTarget? = null
     private var fullscreenView: android.view.View? = null
     private var fullscreenCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
+    /** True while the page's HTML5 fullscreen view is on screen, so the log says it once. */
+    private var webFullscreenLogged = false
     private var fractionBeforeFullscreen = 0.5f
     private var dragLine: View? = null
     private var dragFraction = 0.5f
@@ -427,6 +429,11 @@ class AaCarPresentation(
             fullscreenView?.let { previous -> (previous.parent as? ViewGroup)?.removeView(previous) }
             fullscreenView = null
             fullscreenCallback = null
+            if (webFullscreenLogged) {
+                webFullscreenLogged = false
+                webLogger.log("html fullscreen off")
+                webPane?.setHtmlFullscreen(false)
+            }
             return
         }
         // A page that asks for full screen twice without hiding in between used to be answered by
@@ -458,6 +465,9 @@ class AaCarPresentation(
         fullscreenView = view
         fullscreenCallback = callback
         view.bringToFront()
+        webFullscreenLogged = true
+        webLogger.log("html fullscreen on")
+        webPane?.setHtmlFullscreen(true)
     }
 
     /**
@@ -554,6 +564,7 @@ class AaCarPresentation(
             runCatching { fullscreenCallback?.onCustomViewHidden() }
             fullscreenView = null
             fullscreenCallback = null
+            webFullscreenLogged = false
         }
         applyWeb(null)
         onWebClosed()
@@ -704,6 +715,7 @@ class AaCarPresentation(
         fullscreenView?.let { rootView?.removeView(it) }
         fullscreenView = null
         fullscreenCallback = null
+        webFullscreenLogged = false
         webPane?.destroy()
         webPane = null
         webHost?.removeAllViews()

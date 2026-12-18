@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bahasa Indonesia. Nama produk dan perintah Android Auto sengaja dibiarkan
+         dalam bahasa Inggris karena begitulah yang tertulis di layar Android Auto. -->
+    <string name="car_waiting_title">Mulai Android Auto di HP</string>
+    <string name="car_waiting_body">Buka Android Auto, ketuk ⋮, lalu Start head unit server.</string>
+    <string name="car_starting">Memulai Android Auto…</string>
+    <string name="car_not_responding_title">Android Auto tidak merespons</string>
+    <string name="car_not_responding_body">Di HP, buka Android Auto, ketuk ⋮, Stop head unit server, lalu Start head unit server.</string>
+    <string name="car_closed_title">Android Auto ditutup</string>
+    <string name="car_open_aa">Buka Android Auto</string>
+    <string name="notif_needs_tap_title">Android Auto perlu diketuk</string>
+    <string name="notif_needs_tap_text">Mobil Anda terhubung. Ketuk, lalu ⋮ → Start head unit server.</string>
+    <string name="notif_not_responding_title">Android Auto tidak merespons</string>
+    <string name="notif_not_responding_text">Ketuk, lalu ⋮ → Stop head unit server, lalu Start head unit server.</string>
+    <string name="notif_open_aa">Buka Android Auto</string>
+
+    <string name="home_ready_title">Siap berangkat</string>
+    <string name="home_ready_body">Colok ke mobil, atau sambung tanpa kabel.</string>
+    <string name="home_connect_wireless">Sambung tanpa kabel</string>
+    <string name="home_searching_body">Mencari mobil Anda… Layar mobil harus tetap menyala.</string>
+    <string name="home_use_another_car">Pakai mobil lain</string>
+    <string name="home_connecting_title">Menyambung…</string>
+    <string name="home_connecting_body">Android Auto akan muncul di layar mobil.</string>
+    <string name="home_not_found_title">Mobil tidak ditemukan</string>
+    <string name="home_failed_title">Gagal menyambung ke %1$s</string>
+    <string name="home_not_found_body">Pastikan layar mobil menyala dan menampilkan halaman tautan HP, dan HP Anda dekat.</string>
+    <string name="home_try_again">Coba lagi</string>
+    <string name="home_choose_car">Pilih mobil lain</string>
+    <string name="home_found_nearby">Ditemukan %1$s di dekat sini</string>
+    <string name="home_wifi_off_title">Nyalakan Wi-Fi</string>
+    <string name="home_wifi_off_body">AA Bridge butuh Wi-Fi menyala untuk menjangkau mobil. Anda tidak perlu bergabung ke jaringan.</string>
+    <string name="home_wifi_settings">Setelan Wi-Fi</string>
+    <string name="home_disconnect">Putuskan</string>
+    <string name="home_send_logs">Kirim log</string>
+    <string name="home_needs_tap_title">Mulai Android Auto</string>
+    <string name="home_needs_tap_body">Server-nya mati. Satu ketukan membereskan.</string>
+    <string name="home_connected_title">Terhubung</string>
+    <string name="home_connected_body">Android Auto ada di layar mobil.</string>
+    <string name="home_section_shortcuts">Pintasan</string>
+    <string name="open_aa_hint">Ubah setelan Android Auto atau mulai ulang servernya</string>
+    <string name="row_server">Server Android Auto</string>
+    <string name="row_car">Mobil</string>
+    <string name="state_running">Aktif</string>
+    <string name="state_off">Mati</string>
+    <string name="state_not_connected">Tidak terhubung</string>
+    <string name="state_connected">Terhubung</string>
+    <string name="open_aa">Buka Android Auto</string>
+    <string name="settings">Setelan</string>
+    <string name="help">Bantuan</string>
+    <string name="action_back">Kembali</string>
+
+    <string name="setup_title">Ayo siapkan</string>
+    <string name="setup_subtitle">Sekali saja, sekitar 2 menit.</string>
+    <string name="setup_step">Langkah %1$d dari %2$d</string>
+    <string name="setup_skip">Lewati dulu</string>
+    <string name="setup_perm_title">Izinkan notifikasi, lokasi, dan mikrofon</string>
+    <string name="setup_perm_body">Notifikasi memberi tahu saat Android Auto perlu diketuk. Lokasi mengatur mode malam. Mikrofon untuk suara.</string>
+    <string name="setup_perm_button">Izinkan</string>
+    <string name="setup_dev_title">Aktifkan mode pengembang Android Auto</string>
+    <string name="setup_dev_body">Di setelan Android Auto, ketuk Versi 10 kali.</string>
+    <string name="setup_dev_done">Sudah, saya lakukan</string>
+    <string name="setup_server_title">Nyalakan server Android Auto</string>
+    <string name="setup_server_body">Ketuk ⋮, lalu Start head unit server.</string>
+    <string name="setup_car_title">Sambung ke mobil</string>
+    <string name="setup_car_body">Colok, lalu pilih AA Bridge dan Always. Atau sambung tanpa kabel.</string>
+
+    <string name="nearby_title">Mobil di sekitar</string>
+    <string name="nearby_looking">Mencari mobil Anda…</string>
+    <string name="nearby_tap">Ketuk untuk menyambung</string>
+    <string name="nearby_your_car">Mobil Anda</string>
+    <string name="nearby_hint">Tidak ada di daftar? Pastikan layar mobil menyala dan menampilkan halaman tautan HP.</string>
+    <string name="nearby_permission_title">Izinkan Perangkat di sekitar</string>
+    <string name="nearby_permission_body">AA Bridge butuh Perangkat di sekitar untuk menemukan mobil.</string>
+
+    <string name="settings_wireless_car">Mobil nirkabel</string>
+    <string name="settings_forget">Lupakan</string>
+    <string name="settings_updates">Periksa pembaruan</string>
+    <string name="settings_about">Tentang</string>
+    <string name="settings_advanced">Lanjutan</string>
+    <string name="settings_section_car">Mobil</string>
+    <string name="settings_section_accounts">Akun</string>
+    <string name="settings_section_help">Bantuan dan tentang</string>
+    <string name="settings_section_advanced">Lanjutan</string>
+    <string name="settings_send_logs_hint">Bagikan log ke dukungan</string>
+    <string name="settings_web_login_hint">Masuk di HP</string>
+    <string name="settings_open_web">Buka panel web di mobil</string>
+    <string name="settings_open_web_hint">Membuka panel di layar mobil. Sambungkan dulu kalau belum.</string>
+    <string name="settings_open_web_toast">Membuka di mobil. Sambungkan dulu kalau belum.</string>
+
+    <string name="web_login">Login YouTube</string>
+    <string name="web_login_screen">Login situs</string>
+    <string name="web_login_netflix">Login Netflix</string>
+    <string name="web_login_vidio">Login Vidio</string>
+    <string name="web_login_title">Login %1$s</string>
+    <string name="web_login_hint_site">Masuk ke %1$s di sini. Panel di layar mobil memakai sesi yang sama, jadi cukup sekali. Kalau situsnya menolak login di dalam aplikasi, tempel ekspor cookie lewat tombol di bawah.</string>
+    <string name="web_login_import">Impor cookie</string>
+    <string name="web_login_import_help">Tempel array JSON hasil ekspor ekstensi cookie (Cookie-Editor, EditThisCookie, Get cookies.txt). Tiap entri butuh name, value, dan domain; path, secure, httpOnly, dan expirationDate dipakai kalau ada.</string>
+    <string name="web_login_cookie_hint">Tempel JSON di sini</string>
+    <string name="web_login_save">Simpan</string>
+    <string name="web_login_import_done">%1$d cookie diimpor (%2$s). Halaman dimuat ulang.</string>
+    <string name="web_login_import_failed">Tidak ada cookie yang bisa dibaca. Pastikan JSON-nya benar.</string>
+    <string name="web_login_done">Selesai</string>
+
+    <string name="help_blank_q">Layar mobil tidak menampilkan apa-apa</string>
+    <string name="help_blank_a">Periksa kabel USB, lalu pastikan server Android Auto berjalan: buka Android Auto, ketuk ⋮, Start head unit server.</string>
+    <string name="help_tap_q">Android Auto perlu diketuk</string>
+    <string name="help_tap_a">Server Android Auto berhenti saat HP dinyalakan ulang. Ketuk notifikasinya, lalu ⋮ → Start head unit server.</string>
+    <string name="help_ask_q">HP bertanya aplikasi mana yang dibuka</string>
+    <string name="help_ask_a">Pilih AA Bridge, lalu Always. Tidak akan ditanya lagi.</string>
+    <string name="help_setup_again">Jalankan penyiapan lagi</string>
+
+    <string name="made_by">Dibuat oleh Ali Morgan</string>
+    <string name="about_credit">Berdasarkan CarAALink oleh JObersi10</string>
+    <string name="about_license">Gratis dan sumber terbuka, GPL-3.0</string>
+    <string name="about_source">Kode sumber</string>
+
+    <string name="fgs_channel">Koneksi mobil</string>
+    <string name="fgs_connecting">Menyambung ke mobil…</string>
+    <string name="fgs_connected">Terhubung ke mobil</string>
+    <string name="fgs_problem">Masalah koneksi, mencoba lagi…</string>
+    <string name="fgs_stop">Hentikan</string>
+    <string name="fgs_connected_wireless">Terhubung nirkabel ke %1$s</string>
+    <string name="fgs_reconnecting_wireless">Menyambung ulang ke %1$s…</string>
+    <string name="fgs_waiting_car">Menunggu mobil</string>
+    <string name="wireless_open_to_reconnect">Buka AA Bridge untuk menyambung ulang ke %1$s</string>
+
+    <string name="home_hotspot">Pakai hotspot HP ini</string>
+    <string name="home_shared_network">HP dan mobil di Wi-Fi yang sama</string>
+    <string name="home_hotspot_waiting_title">Menunggu mobil</string>
+    <string name="home_hotspot_waiting_body">Di layar mobil, buka halaman tautan HP dan gabung ke hotspot HP ini. Biarkan terbuka.</string>
+    <string name="home_shared_waiting_body">Biarkan halaman tautan HP di mobil terbuka. Mobil sudah di Wi-Fi ini, tidak perlu ketuk apa-apa lagi.</string>
+    <string name="home_hotspot_waiting_hint">Android Auto muncul sendiri di mobil begitu tersambung.</string>
+    <string name="home_hotspot_address">Alamat HP ini di jaringan ini: %1$s</string>
+    <string name="home_hotspot_searching">Mencari mobil di jaringan ini…</string>
+    <string name="home_hotspot_greeted">Mobil ditemukan, diminta menyambung…</string>
+    <string name="home_hotspot_not_found">Mobil ada di jaringan ini tapi tidak menjawab. Pastikan halaman tautan HP-nya terbuka, lalu coba lagi.</string>
+
+    <string name="tile_server">Server</string>
+    <string name="tile_car">Mobil</string>
+    <string name="tile_link">Tautan</string>
+    <string name="link_wireless_short">Nirkabel</string>
+    <string name="link_cable_short">Kabel</string>
+
+    <!-- Revamp 2.0: language control. -->
+    <string name="language_title">Bahasa</string>
+    <string name="language_change">Ganti bahasa</string>
+    <string name="language_system">Ikuti sistem</string>
+    <string name="language_en">English</string>
+    <string name="language_in">Bahasa Indonesia</string>
+    <string name="close">Tutup</string>
+    <string name="settings_section_general">Umum</string>
+
+    <!-- Support ask. -->
+    <string name="support_if_helped">Apakah aplikasinya membantu Anda?</string>
+    <string name="support_popup_body">Saya Ali, pembuat AA Bridge, dan aplikasi ini akan tetap gratis. Anda bisa mendukungnya seharga secangkir kopi — 50 atau 100 EGP, atau berapa pun yang Anda nyaman. Tidak ada kewajiban, dan ucapan baik dari Anda sama berharganya dengan nominal apa pun.</string>
+    <string name="support_action">Dukung AA Bridge</string>
+    <string name="support_not_now">Nanti saja</string>
+    <string name="support_already">Sudah saya dukung</string>
+    <string name="support_thanks">Terima kasih sudah mendukung AA Bridge.</string>
+    <string name="support_banner">Kalau aplikasinya membantu, dukung dengan harga secangkir kopi</string>
+    <string name="support_instapay">InstaPay (di dalam Mesir)</string>
+    <string name="support_paypal">PayPal (di luar Mesir)</string>
+    <string name="support_not_in_egypt">Tidak di Mesir?</string>
+    <string name="support_in_egypt">Di Mesir?</string>
+    <string name="car_support_line">Dukung dengan harga secangkir kopi, misalnya 50 atau 100 EGP</string>
+    <string name="car_support_open_aa">Buka Android Auto</string>
+</resources>

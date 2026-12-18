@@ -199,6 +199,20 @@ object AppSettings {
         prefs(context).getBoolean("web_skip_ads", true)
 
     /**
+     * The app's own language: "system" (follow the phone), "en" or "in".
+     *
+     * Stored here and applied by [dev.caraalink.ui.AppLanguage] on every process start, so the
+     * choice survives a restart on every Android version the app supports -- the system's per-app
+     * language API only exists from Android 13.
+     */
+    fun appLanguage(context: Context): String =
+        prefs(context).getString("app_language", "system") ?: "system"
+
+    fun setAppLanguage(context: Context, tag: String) {
+        prefs(context).edit().putString("app_language", tag).apply()
+    }
+
+    /**
      * Whether the app listens for the steering wheel's Next/Previous/Play-pause.
      *
      * It has to hold a media session to hear them, and while that session is up it is a candidate

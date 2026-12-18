@@ -173,20 +173,20 @@ private fun NearbyRow(device: NearbyDevice, note: String, glow: Boolean, enabled
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .clip(shape)
-            .background(Dash.Tile)
-            .border(1.dp, if (glow) Dash.Teal.copy(alpha = 0.8f) else Dash.TileBorder, shape)
+            .background(Dash.Surface)
+            .border(1.dp, if (glow) Dash.Accent.copy(alpha = 0.8f) else Dash.Border, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(42.dp).background(if (device.isCar) Dash.GlowTeal else Dash.Track, RoundedCornerShape(12.dp)),
+            Modifier.size(42.dp).background(if (device.isCar) Dash.AccentSoft else Dash.Track, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painterResource(if (device.isCar) R.drawable.ic_car else R.drawable.ic_devices),
                 contentDescription = null,
-                tint = if (device.isCar) Dash.Teal else Dash.Muted,
+                tint = if (device.isCar) Dash.Accent else Dash.Muted,
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -201,7 +201,7 @@ private fun NearbyRow(device: NearbyDevice, note: String, glow: Boolean, enabled
 private fun NoticeCard(title: String, body: String, button: String, amber: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(shape).background(Dash.Tile).border(1.dp, Dash.TileBorder, shape).padding(20.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(shape).background(Dash.Surface).border(1.dp, Dash.Border, shape).padding(20.dp),
     ) {
         Text(title, color = Dash.Text, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
