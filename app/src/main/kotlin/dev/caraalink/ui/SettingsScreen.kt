@@ -1,5 +1,6 @@
 package dev.caraalink.ui
 
+import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
@@ -52,14 +53,14 @@ import kotlinx.coroutines.launch
 /** Page with a back arrow and a title; Settings, Help, About and Nearby share it. */
 @Composable
 fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxSize().dashGlow(Dash.GlowIdle), color = Color.Transparent, contentColor = Dash.Text) {
+    Surface(Modifier.fillMaxSize().dashGlow(), color = Color.Transparent, contentColor = Dash.Text) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.action_back),
-                        tint = Dash.Teal,
+                        tint = Dash.Accent,
                     )
                 }
                 Spacer(Modifier.width(4.dp))
@@ -78,8 +79,25 @@ fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ColumnScop
 fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, onSupport: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showLanguage by remember { mutableStateOf(false) }
     SubScreen(stringResource(R.string.settings), onBack) {
         Column(Modifier.padding(horizontal = 20.dp)) {
+            SectionLabel(stringResource(R.string.settings_section_general))
+            GroupCard {
+                ActionRow(
+                    icon = painterResource(R.drawable.ic_language),
+                    label = stringResource(R.string.language_title),
+                    supporting = languageSummary(context),
+                    trailing = {
+                        Text(
+                            AppLanguage.code(context),
+                            color = Dash.Muted,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    },
+                ) { showLanguage = true }
+            }
             WirelessCarRow()
 
             SectionLabel(stringResource(R.string.settings_section_car))
@@ -163,7 +181,24 @@ fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, 
             }
             Byline(Modifier.padding(top = 18.dp, bottom = 16.dp))
         }
+        if (showLanguage) {
+            LanguagePickerDialog(
+                current = AppLanguage.current(context),
+                onPick = { tag ->
+                    showLanguage = false
+                    if (tag != AppLanguage.current(context)) AppLanguage.set(context, tag)
+                },
+                onDismiss = { showLanguage = false },
+            )
+        }
     }
+}
+
+@Composable
+private fun languageSummary(context: Context): String = when (AppLanguage.current(context)) {
+    AppLanguage.ENGLISH -> stringResource(R.string.language_en)
+    AppLanguage.INDONESIAN -> stringResource(R.string.language_in)
+    else -> stringResource(R.string.language_system)
 }
 
 /** The remembered car, with Forget; hidden when there is none. */

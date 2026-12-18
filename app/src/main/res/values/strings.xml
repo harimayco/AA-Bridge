@@ -161,4 +161,13 @@
     <string name="account_youtube" translatable="false">YouTube</string>
     <string name="account_netflix" translatable="false">Netflix</string>
     <string name="account_vidio" translatable="false">Vidio</string>
+
+    <!-- Revamp 2.0: language control. -->
+    <string name="language_title">Language</string>
+    <string name="language_change">Change language</string>
+    <string name="language_system">System default</string>
+    <string name="language_en">English</string>
+    <string name="language_in">Bahasa Indonesia</string>
+    <string name="close">Close</string>
+    <string name="settings_section_general">General</string>
 </resources>

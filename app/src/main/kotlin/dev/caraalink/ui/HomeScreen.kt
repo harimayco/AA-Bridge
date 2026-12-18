@@ -171,10 +171,11 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
     val searchName = carToRetry(connection, AppSettings.wirelessCar(context))?.name
     val carName = connection.carName ?: searchName ?: stringResource(R.string.state_connected)
     val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
+    var showLanguage by remember { mutableStateOf(false) }
     val tint: Color = when {
-        alert -> Dash.Amber
-        state == HomeState.CONNECTED -> Dash.Teal
-        else -> Dash.Cyan
+        alert -> Dash.Warning
+        state == HomeState.CONNECTED -> Dash.Success
+        else -> Dash.Accent
     }
     val icon: Painter = when (state) {
         HomeState.NEEDS_TAP -> painterResource(R.drawable.ic_touch_app)
@@ -213,7 +214,11 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
     Column(
         Modifier.fillMaxSize().background(Dash.Background).systemBarsPadding(),
     ) {
-        DashTopBar(onOpenSettings)
+        DashTopBar(
+            languageCode = AppLanguage.code(context),
+            onOpenLanguage = { showLanguage = true },
+            onOpenSettings = onOpenSettings,
+        )
         if (showSupportBanner) SupportBanner(onOpenSupport, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -232,7 +237,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                         Text(
                             stringResource(it),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Amber else Dash.Muted,
+                            color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Warning else Dash.Muted,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(6.dp))
@@ -312,6 +317,16 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                 Modifier.weight(1f),
             )
         }
+        if (showLanguage) {
+            LanguagePickerDialog(
+                current = AppLanguage.current(context),
+                onPick = { tag ->
+                    showLanguage = false
+                    if (tag != AppLanguage.current(context)) AppLanguage.set(context, tag)
+                },
+                onDismiss = { showLanguage = false },
+            )
+        }
     }
 }
 
@@ -368,13 +383,13 @@ private fun SuggestionTile(name: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Dash.Tile)
-            .border(1.dp, Dash.Teal.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .background(Dash.Surface)
+            .border(1.dp, Dash.Accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_car), contentDescription = null, tint = Dash.Teal)
+        Icon(painterResource(R.drawable.ic_car), contentDescription = null, tint = Dash.Accent)
         Spacer(Modifier.width(12.dp))
         Text(stringResource(R.string.home_found_nearby, name), color = Dash.Text, style = MaterialTheme.typography.bodyLarge)
     }

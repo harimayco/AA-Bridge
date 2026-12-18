@@ -9,57 +9,55 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * The app's single visual language: always dark, teal when things are fine, amber when something
- * needs the driver.
+ * The app's single visual language: a slate dark base, one calm blue for anything interactive and
+ * green/amber used only for status.
  *
- * Two layers of contrast do the work. Text sits on `Surface` at 5.9:1 or better; the surfaces
- * themselves are separated from `Background` by a border (1.85:1) rather than a faint fill, so cards
- * stay readable in daylight on a car mount.
+ * Separation comes from a visible border (1.7:1 on the background) rather than hue, so the cards
+ * stay readable in daylight while the palette stays quiet.
  */
 object Dash {
-    val Background = Color(0xFF0A0E12)
-    val Surface = Color(0xFF111A20)
-    val SurfaceHigh = Color(0xFF17252D)
-    val Border = Color(0xFF2F424C)
-    val BorderStrong = Color(0xFF3A4E59)
-    val Track = Color(0xFF1B2C34)
+    val Background = Color(0xFF0B0F14)
+    val Surface = Color(0xFF141B23)
+    val SurfaceHigh = Color(0xFF1C2631)
+    val Border = Color(0xFF33424F)
+    val BorderStrong = Color(0xFF425466)
+    val Track = Color(0xFF1D2935)
 
-    val Teal = Color(0xFF5EEAD4)
-    val Cyan = Color(0xFF22D3EE)
-    val Amber = Color(0xFFFBBF24)
-    val Orange = Color(0xFFF97316)
+    /** Interactive accent: buttons, links, the active step. */
+    val Accent = Color(0xFF6EA8FE)
+    /** Ink on an accent fill. */
+    val Ink = Color(0xFF07172E)
+    val AccentSoft = Color(0xFF14243C)
 
-    val Text = Color(0xFFE8F1F2)
-    val Muted = Color(0xFF8AA3A8)
-    /** Ink on a teal fill (10.8:1). */
-    val Ink = Color(0xFF032724)
-    /** Ink on an amber/orange fill (11.3:1). */
-    val InkAmber = Color(0xFF1A0F02)
-    /** A label for something that is switched off -- dim, but still 3:1 on a surface. */
-    val Off = Color(0xFF6F8288)
+    /** Healthy / connected / done. */
+    val Success = Color(0xFF34D399)
+    val InkSuccess = Color(0xFF04241A)
+    val SuccessSoft = Color(0xFF0E2A23)
 
-    val GlowTeal = Color(0xFF0F2A2E)
-    val GlowAmber = Color(0xFF2A1D0A)
-    val GlowIdle = Color(0xFF0E1D22)
+    /** Needs attention. */
+    val Warning = Color(0xFFF5B94A)
+    val InkWarning = Color(0xFF2A1B00)
+    val WarningSoft = Color(0xFF2B2110)
 
-    // Names the car-side screens still refer to; same values, kept so one palette serves both UIs.
-    val Tile = Surface
-    val TileBorder = Border
+    val Text = Color(0xFFF2F5F8)
+    val Muted = Color(0xFF94A3B8)
+    /** Labels for something switched off -- still 5:1 on a surface. */
+    val Off = Color(0xFF7C8B9C)
 }
 
 private val Scheme = darkColorScheme(
-    primary = Dash.Teal, onPrimary = Dash.Ink,
-    primaryContainer = Dash.GlowTeal, onPrimaryContainer = Color(0xFF99F6E4),
-    secondary = Dash.Cyan, onSecondary = Color(0xFF00222A),
-    tertiary = Dash.Amber, onTertiary = Dash.InkAmber,
-    tertiaryContainer = Dash.GlowAmber, onTertiaryContainer = Color(0xFFFDE68A),
-    error = Dash.Amber, onError = Dash.InkAmber,
+    primary = Dash.Accent, onPrimary = Dash.Ink,
+    primaryContainer = Dash.AccentSoft, onPrimaryContainer = Color(0xFFBCD5FF),
+    secondary = Dash.Success, onSecondary = Dash.InkSuccess,
+    tertiary = Dash.Warning, onTertiary = Dash.InkWarning,
+    tertiaryContainer = Dash.WarningSoft, onTertiaryContainer = Color(0xFFFCE3B3),
+    error = Dash.Warning, onError = Dash.InkWarning,
     background = Dash.Background, onBackground = Dash.Text,
     surface = Dash.Background, onSurface = Dash.Text,
     surfaceVariant = Dash.Track, onSurfaceVariant = Dash.Muted,
-    surfaceContainerLowest = Color(0xFF0C1116), surfaceContainerLow = Dash.Surface,
+    surfaceContainerLowest = Color(0xFF0E1319), surfaceContainerLow = Dash.Surface,
     surfaceContainer = Dash.Surface, surfaceContainerHigh = Dash.SurfaceHigh,
-    surfaceContainerHighest = Color(0xFF1E2F38),
+    surfaceContainerHighest = Color(0xFF243140),
     outline = Dash.Border, outlineVariant = Dash.Track,
 )
 

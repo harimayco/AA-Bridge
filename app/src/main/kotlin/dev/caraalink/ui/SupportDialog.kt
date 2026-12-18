@@ -64,10 +64,10 @@ fun SupportDialog(onDismiss: () -> Unit, onSupported: () -> Unit) = Dialog(onDis
         // InstaPay only works with an Egyptian bank; the link under the button fixes a wrong guess.
         var egypt by rememberSaveable { mutableStateOf(SupportAsk.inEgypt(context)) }
         Column(
-            Modifier.clip(RoundedCornerShape(24.dp)).background(Dash.Tile).padding(24.dp),
+            Modifier.clip(RoundedCornerShape(24.dp)).background(Dash.Surface).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.support_if_helped), color = Dash.Teal, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.support_if_helped), color = Dash.Accent, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.support_popup_body), color = Dash.Text, fontSize = 16.sp, lineHeight = 26.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(22.dp))
@@ -92,7 +92,7 @@ fun SupportDialog(onDismiss: () -> Unit, onSupported: () -> Unit) = Dialog(onDis
 fun SupportBanner(onClick: () -> Unit, modifier: Modifier = Modifier) = Rtl {
     val ink = Dash.Ink
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Dash.Teal).clickable(onClick = onClick)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Dash.Accent).clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,

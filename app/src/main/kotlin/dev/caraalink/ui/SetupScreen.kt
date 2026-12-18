@@ -110,7 +110,7 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
     }
     val shown = step.coerceIn(1, SETUP_STEPS)
 
-    Surface(Modifier.fillMaxSize().dashGlow(Dash.GlowIdle), color = Color.Transparent, contentColor = Dash.Text) {
+    Surface(Modifier.fillMaxSize().dashGlow(), color = Color.Transparent, contentColor = Dash.Text) {
         Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
             BrandBar()
             Column(Modifier.padding(horizontal = 20.dp)) {
@@ -134,7 +134,7 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
                     Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Dash.Track),
                 ) {
                     Box(
-                        Modifier.fillMaxWidth(shown / SETUP_STEPS.toFloat()).height(6.dp).background(Dash.Teal),
+                        Modifier.fillMaxWidth(shown / SETUP_STEPS.toFloat()).height(6.dp).background(Dash.Accent),
                     )
                 }
                 Spacer(Modifier.height(20.dp))
@@ -198,7 +198,7 @@ private fun StepCard(number: Int, current: Int, title: Int, body: Int, action: (
             .padding(bottom = 12.dp)
             .clip(shape)
             .background(if (active) Dash.SurfaceHigh else Dash.Surface)
-            .border(1.dp, if (active) Dash.Teal else Dash.Border, shape)
+            .border(1.dp, if (active) Dash.Accent else Dash.Border, shape)
             .padding(16.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -208,20 +208,20 @@ private fun StepCard(number: Int, current: Int, title: Int, body: Int, action: (
                     .clip(CircleShape)
                     .background(
                         when {
-                            done -> Dash.Teal
-                            active -> Dash.Teal.copy(alpha = 0.16f)
+                            done -> Dash.Success
+                            active -> Dash.Accent.copy(alpha = 0.16f)
                             else -> Dash.Track
                         },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (done) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = Dash.Ink, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = Dash.InkSuccess, modifier = Modifier.size(20.dp))
                 } else {
                     Text(
                         number.toString(),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (active) Dash.Teal else Dash.Muted,
+                        color = if (active) Dash.Accent else Dash.Muted,
                     )
                 }
             }

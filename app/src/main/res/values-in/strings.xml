@@ -141,4 +141,13 @@
     <string name="tile_link">Tautan</string>
     <string name="link_wireless_short">Nirkabel</string>
     <string name="link_cable_short">Kabel</string>
+
+    <!-- Revamp 2.0: language control. -->
+    <string name="language_title">Bahasa</string>
+    <string name="language_change">Ganti bahasa</string>
+    <string name="language_system">Ikuti sistem</string>
+    <string name="language_en">English</string>
+    <string name="language_in">Bahasa Indonesia</string>
+    <string name="close">Tutup</string>
+    <string name="settings_section_general">Umum</string>
 </resources>
