@@ -143,6 +143,19 @@ class WebPane(
             lastAdSkipAt = now
             logger.log("ad: skipped in fullscreen (seek)")
         }
+
+        /**
+         * How long the ad skipper's own timer took per run, once every 15 s.
+         *
+         * Sanitised here because the page supplies the strings: digits and a dot only, short.
+         */
+        @JavascriptInterface
+        fun adCost(avgMs: String, maxMs: String, ticks: String) {
+            val avg = avgMs.filter { it.isDigit() || it == '.' }.take(8)
+            val max = maxMs.filter { it.isDigit() || it == '.' }.take(8)
+            val n = ticks.filter { it.isDigit() }.take(4)
+            logger.log("ad skipper cost: avg=${avg}ms max=${max}ms ticks=$n")
+        }
     }
 
     init {
@@ -545,7 +558,7 @@ class WebPane(
               // player element when it navigates in-page, and an observer left on the old node goes
               // quiet for good; two querySelectors twice a second cost nothing next to decoding a
               // video, and this cannot silently stop working.
-              function tick(){
+              function tickBody(){
                 var ad = adShowing();
                 var now = Date.now();
                 // The shape only matters for diagnosis, so it is sampled when an ad is on screen or
@@ -559,6 +572,27 @@ class WebPane(
                 if (!clickSkip() && now - seenAt > 10000) {
                   seenAt = now;
                   signal(function(){ AaBridgeHud.adSeen(); });
+                }
+              }
+
+              // Cost of the skipper itself, reported once every 15 s so "it is cheap" is a measured
+              // fact and not an assertion. Two performance.now() calls per tick (twice a second).
+              var perfAt = Date.now(), perfN = 0, perfSum = 0, perfMax = 0;
+              function tick(){
+                if (!window.performance || !performance.now) { tickBody(); return; }
+                var t0 = performance.now();
+                tickBody();
+                var dt = performance.now() - t0;
+                perfSum += dt;
+                perfN++;
+                if (dt > perfMax) perfMax = dt;
+                var now = Date.now();
+                if (now - perfAt >= 15000 && perfN > 0) {
+                  var n = perfN, avg = perfSum / n, mx = perfMax;
+                  perfAt = now; perfN = 0; perfSum = 0; perfMax = 0;
+                  signal(function(){
+                    AaBridgeHud.adCost(avg.toFixed(2), mx.toFixed(2), n.toString());
+                  });
                 }
               }
 

@@ -74,6 +74,13 @@ the tap path. Normal mode is unchanged (the proven real tap). The log says which
 [web-pane] html fullscreen off
 ```
 
+The skipper also reports its own cost once every 15 s while a page has it installed, so "it is
+cheap" can be checked rather than believed:
+
+```
+[web-pane] ad skipper cost: avg=0.05ms max=1.20ms ticks=30
+```
+
 ## Not yet in this build
 
 - **Advanced** still opens the old preference screen. It inherits the theme not at all yet; moving
