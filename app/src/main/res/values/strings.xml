@@ -132,20 +132,19 @@
     <string name="link_wireless_short">Wireless</string>
     <string name="link_cable_short">Cable</string>
 
-    <!-- Support ask: Arabic on every phone, so these have no translations. -->
-    <string name="support_if_helped" translatable="false">لو الابلكيشن ساعدك واستفدت بيه</string>
-    <string name="support_popup_body" translatable="false">أنا علي، اللي عامل AA Bridge، وهيفضل مجاني. تقدر تدعمه بتمن فنجان قهوة، مثلاً 50 أو 100 جنيه، أو بأي مبلغ يريحك. ومفيش أي إلزام، ودعوة حلوة منك تفرق معايا زيها زي أي مبلغ.</string>
-    <string name="support_action" translatable="false">ادعم AA Bridge</string>
-    <string name="support_not_now" translatable="false">مش دلوقتي</string>
-    <string name="support_already" translatable="false">دعمت قبل كده</string>
-    <string name="support_thanks" translatable="false">شكرًا إنك دعمت AA Bridge.</string>
-    <string name="support_banner" translatable="false">لو الابلكيشن ساعدك، ادعمه بتمن فنجان قهوة</string>
-    <string name="support_instapay" translatable="false">InstaPay (داخل مصر)</string>
-    <string name="support_paypal" translatable="false">PayPal (خارج مصر)</string>
-    <string name="support_not_in_egypt" translatable="false">مش في مصر؟</string>
-    <string name="support_in_egypt" translatable="false">في مصر؟</string>
-    <string name="car_support_line" translatable="false">ادعمه بتمن فنجان قهوة، مثلاً 50 أو 100 جنيه</string>
-    <string name="car_support_open_aa" translatable="false">افتح Android Auto</string>
+    <string name="support_if_helped">Did the app help you?</string>
+    <string name="support_popup_body">I am Ali, the maker of AA Bridge, and it will stay free. You can support it for the price of a cup of coffee — 50 or 100 EGP, or any amount you are comfortable with. There is no obligation, and a kind word from you counts as much as any amount.</string>
+    <string name="support_action">Support AA Bridge</string>
+    <string name="support_not_now">Not now</string>
+    <string name="support_already">I already supported</string>
+    <string name="support_thanks">Thank you for supporting AA Bridge.</string>
+    <string name="support_banner">If the app helped you, support it for the price of a coffee</string>
+    <string name="support_instapay">InstaPay (inside Egypt)</string>
+    <string name="support_paypal">PayPal (outside Egypt)</string>
+    <string name="support_not_in_egypt">Not in Egypt?</string>
+    <string name="support_in_egypt">In Egypt?</string>
+    <string name="car_support_line">Support it for the price of a coffee, say 50 or 100 EGP</string>
+    <string name="car_support_open_aa">Open Android Auto</string>
 
     <!-- Revamp 2.0: shared actions, section headings and account rows. -->
     <string name="action_back">Back</string>

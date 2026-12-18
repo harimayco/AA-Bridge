@@ -150,4 +150,19 @@
     <string name="language_in">Bahasa Indonesia</string>
     <string name="close">Tutup</string>
     <string name="settings_section_general">Umum</string>
+
+    <!-- Support ask. -->
+    <string name="support_if_helped">Apakah aplikasinya membantu Anda?</string>
+    <string name="support_popup_body">Saya Ali, pembuat AA Bridge, dan aplikasi ini akan tetap gratis. Anda bisa mendukungnya seharga secangkir kopi — 50 atau 100 EGP, atau berapa pun yang Anda nyaman. Tidak ada kewajiban, dan ucapan baik dari Anda sama berharganya dengan nominal apa pun.</string>
+    <string name="support_action">Dukung AA Bridge</string>
+    <string name="support_not_now">Nanti saja</string>
+    <string name="support_already">Sudah saya dukung</string>
+    <string name="support_thanks">Terima kasih sudah mendukung AA Bridge.</string>
+    <string name="support_banner">Kalau aplikasinya membantu, dukung dengan harga secangkir kopi</string>
+    <string name="support_instapay">InstaPay (di dalam Mesir)</string>
+    <string name="support_paypal">PayPal (di luar Mesir)</string>
+    <string name="support_not_in_egypt">Tidak di Mesir?</string>
+    <string name="support_in_egypt">Di Mesir?</string>
+    <string name="car_support_line">Dukung dengan harga secangkir kopi, misalnya 50 atau 100 EGP</string>
+    <string name="car_support_open_aa">Buka Android Auto</string>
 </resources>
