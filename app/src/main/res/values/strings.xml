@@ -73,22 +73,22 @@
     <string name="settings_about">About</string>
     <string name="settings_advanced">Advanced</string>
     <string name="web_login">Login YouTube</string>
-    <string name="web_login_screen">Login situs</string>
+    <string name="web_login_screen">Site login</string>
     <string name="web_login_netflix">Login Netflix</string>
     <string name="web_login_vidio">Login Vidio</string>
     <string name="web_login_title">Login %1$s</string>
-    <string name="web_login_hint_site">Masuk ke %1$s di sini. Panel di layar mobil memakai sesi yang sama, jadi cukup sekali. Kalau situsnya menolak login di dalam aplikasi, tempel cookies JSON lewat tombol di bawah.</string>
+    <string name="web_login_hint_site">Sign in to %1$s here. The car panel uses the same session, so once is enough. If the site refuses to sign in inside the app, paste a cookie export with the button below.</string>
     <string name="web_login_import">Import cookies</string>
-    <string name="web_login_import_help">Tempel array JSON hasil ekspor cookie (Cookie-Editor, EditThisCookie, Get cookies.txt). Tiap entri butuh name, value, dan domain; path, secure, httpOnly, dan expirationDate dipakai kalau ada.</string>
-    <string name="web_login_cookie_hint">Tempel JSON di sini</string>
-    <string name="web_login_save">Simpan</string>
-    <string name="web_login_import_done">%1$d cookie diimpor (%2$s). Halaman dimuat ulang.</string>
-    <string name="web_login_import_failed">Tidak ada cookie yang bisa dibaca. Pastikan bentuknya JSON yang benar.</string>
-    <string name="web_login_done">Selesai</string>
-    <string name="settings_web_login_hint">Masuk di HP; panel mobil memakai sesi yang sama</string>
-    <string name="settings_open_web">Open YouTube on the car screen</string>
-    <string name="settings_open_web_hint">Shortcut for when the Android Auto tile is not listed</string>
-    <string name="settings_open_web_toast">Opening on the car. Connect if it is not already.</string>
+    <string name="web_login_import_help">Paste the JSON array exported by a cookie extension (Cookie-Editor, EditThisCookie, Get cookies.txt). Each entry needs name, value and domain; path, secure, httpOnly and expirationDate are used when present.</string>
+    <string name="web_login_cookie_hint">Paste JSON here</string>
+    <string name="web_login_save">Save</string>
+    <string name="web_login_import_done">%1$d cookies imported (%2$s). Page reloaded.</string>
+    <string name="web_login_import_failed">No cookies could be read. Make sure it is valid JSON.</string>
+    <string name="web_login_done">Done</string>
+    <string name="settings_web_login_hint">Sign in on the phone</string>
+    <string name="settings_open_web">Open the web panel on the car</string>
+    <string name="settings_open_web_hint">Opens the panel on the car screen. Connect first if you are not connected.</string>
+    <string name="settings_open_web_toast">Opening on the car. Connect first if you are not connected.</string>
     <string name="help_blank_q">The car screen shows nothing</string>
     <string name="help_blank_a">Check the USB cable, then make sure Android Auto\'s server is running: open Android Auto, tap ⋮, Start head unit server.</string>
     <string name="help_tap_q">Android Auto needs a tap</string>
@@ -146,4 +146,19 @@
     <string name="support_in_egypt" translatable="false">في مصر؟</string>
     <string name="car_support_line" translatable="false">ادعمه بتمن فنجان قهوة، مثلاً 50 أو 100 جنيه</string>
     <string name="car_support_open_aa" translatable="false">افتح Android Auto</string>
+
+    <!-- Revamp 2.0: shared actions, section headings and account rows. -->
+    <string name="action_back">Back</string>
+    <string name="home_section_shortcuts">Shortcuts</string>
+    <string name="open_aa_hint">Change Android Auto settings or restart its server</string>
+    <string name="setup_step">Step %1$d of %2$d</string>
+    <string name="setup_skip">Skip for now</string>
+    <string name="settings_section_car">Car</string>
+    <string name="settings_section_accounts">Accounts</string>
+    <string name="settings_section_help">Help and about</string>
+    <string name="settings_section_advanced">Advanced</string>
+    <string name="settings_send_logs_hint">Share the logs with support</string>
+    <string name="account_youtube" translatable="false">YouTube</string>
+    <string name="account_netflix" translatable="false">Netflix</string>
+    <string name="account_vidio" translatable="false">Vidio</string>
 </resources>

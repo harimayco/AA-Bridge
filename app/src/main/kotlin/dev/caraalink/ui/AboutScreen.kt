@@ -11,7 +11,9 @@ import dev.caraalink.ui.theme.Dash
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,11 +62,15 @@ fun AboutScreen(onBack: () -> Unit) {
 @Composable
 private fun Link(label: String, url: String) {
     val uriHandler = LocalUriHandler.current
-    Text(
-        label,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.primary,
-        textDecoration = TextDecoration.Underline,
-        modifier = Modifier.clickable { runCatching { uriHandler.openUri(url) } }.padding(vertical = 10.dp),
-    )
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { runCatching { uriHandler.openUri(url) } },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+            textDecoration = TextDecoration.Underline,
+        )
+    }
 }

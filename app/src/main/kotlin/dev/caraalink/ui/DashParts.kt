@@ -1,137 +1,147 @@
 package dev.caraalink.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.caraalink.R
 import dev.caraalink.ui.theme.Dash
 
-enum class RingMode { IDLE, SPIN, FULL, ALERT }
+/**
+ * Flat background, on purpose. The old radial glow behind the status ring was decoration that made
+ * the home screen read as a gadget instead of a tool; the keep-or-change decision is gone with it.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.dashGlow(glow: Color): Modifier = background(Dash.Background)
 
-/** The dashboard's soft light behind the ring; its colour follows the status. */
-fun Modifier.dashGlow(glow: Color): Modifier = background(Dash.Background).drawBehind {
-    drawRect(Brush.radialGradient(listOf(glow, Dash.Background), center = Offset(size.width / 2, size.height * 0.3f), radius = size.width * 1.1f))
-}
-
-/** The status ring: spins while searching, fills and breathes when connected, turns amber when it needs the driver. */
+/**
+ * The one card the driver reads first: what is happening, and what to do about it.
+ *
+ * Same shape in every state -- icon, title, one sentence, then whatever actions that state offers --
+ * so the screen does not have to be re-learnt when the status changes.
+ */
 @Composable
-fun StatusRing(mode: RingMode, icon: Painter, label: String, modifier: Modifier = Modifier) {
-    val motion = rememberInfiniteTransition(label = "ring")
-    val angle by motion.animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "spin")
-    val breath by motion.animateFloat(0.55f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "breath")
-    val colors = if (mode == RingMode.ALERT) listOf(Dash.Amber, Dash.Orange, Dash.Amber) else listOf(Dash.Teal, Dash.Cyan, Dash.Teal)
-    val labelColor = when (mode) {
-        RingMode.IDLE -> Dash.Muted
-        RingMode.ALERT -> Dash.Amber
-        else -> Dash.Teal
-    }
-    Box(modifier.size(176.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val width = 11.dp.toPx()
-            val inset = 14.dp.toPx()
-            val arcSize = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
-            val topLeft = Offset(inset, inset)
-            drawArc(Dash.Track, 0f, 360f, false, topLeft, arcSize, style = Stroke(width))
-            if (mode == RingMode.IDLE) return@Canvas
-            val brush = Brush.sweepGradient(colors)
-            val sweep = if (mode == RingMode.SPIN) 95f else 360f
-            val glowAlpha = if (mode == RingMode.SPIN) 0.35f else 0.3f * breath
-            rotate(if (mode == RingMode.SPIN) angle else -90f) {
-                // Wide faint strokes under the ring read as glow without a blur pass.
-                drawArc(brush, 0f, sweep, false, topLeft, arcSize, alpha = glowAlpha * 0.5f, style = Stroke(width * 3.2f, cap = StrokeCap.Round))
-                drawArc(brush, 0f, sweep, false, topLeft, arcSize, alpha = glowAlpha, style = Stroke(width * 1.9f, cap = StrokeCap.Round))
-                drawArc(brush, 0f, sweep, false, topLeft, arcSize, style = Stroke(width, cap = StrokeCap.Round))
-            }
+fun StatusCard(
+    icon: Painter,
+    tint: Color,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Dash.Surface)
+            .border(1.dp, Dash.Border, shape)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(32.dp))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null, tint = if (mode == RingMode.IDLE) Dash.Muted else Dash.Text, modifier = Modifier.size(46.dp))
-            Spacer(Modifier.height(6.dp))
-            Text(label.uppercase(), color = labelColor, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = Dash.Text, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = MaterialTheme.typography.bodyLarge, color = Dash.Muted, textAlign = TextAlign.Center)
+        if (content != null) {
+            Spacer(Modifier.height(16.dp))
+            content()
         }
     }
 }
 
 enum class Lamp { ON, OFF, ALERT }
 
-/** One indicator light, like a car's instrument cluster: teal when fine, amber when it needs the driver, dim when off. */
+/** One part of the link, shown under its icon with a word as well as a colour. */
 @Composable
-fun Telltale(icon: Painter, label: String, lamp: Lamp) {
+fun Telltale(icon: Painter, label: String, lamp: Lamp, modifier: Modifier = Modifier) {
     val color = when (lamp) {
         Lamp.ON -> Dash.Teal
         Lamp.ALERT -> Dash.Amber
-        Lamp.OFF -> Color(0xFF34444A)
+        Lamp.OFF -> Dash.Off
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(48.dp).drawBehind {
-                if (lamp != Lamp.OFF) drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.3f), Color.Transparent)))
-            },
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(color.copy(alpha = if (lamp == Lamp.OFF) 0.08f else 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
         }
-        Text(label.uppercase(), color = if (lamp == Lamp.OFF) Color(0xFF56656B) else Dash.Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            color = if (lamp == Lamp.OFF) Dash.Muted else Dash.Text,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
-/** The main action when things are fine: a teal outline that glows. */
+/** The main action: solid teal, dark ink, 52dp minimum, grows with the system font. */
 @Composable
 fun GlowButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Dash.Teal.copy(alpha = 0.07f))
-            .border(BorderStroke(1.5.dp, Dash.Teal.copy(alpha = 0.85f)), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Dash.Teal)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Dash.Teal, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+        Text(
+            text,
+            color = Dash.Ink,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -141,25 +151,95 @@ fun AmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
     Box(
         modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(Dash.Amber, Dash.Orange)))
-            .clickable(onClick = onClick),
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Dash.Amber)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color(0xFF1A0F02), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+        Text(
+            text,
+            color = Dash.InkAmber,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
-/** The quiet secondary action under the main one. */
+/** The quiet secondary action. 48dp tall so it is a real touch target, not a line of text. */
 @Composable
-fun DashLink(text: String, onClick: () -> Unit) {
+fun DashLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Dash.Teal, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
+}
+
+/** A group heading: the one place uppercase small caps are allowed. */
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text,
-        color = Dash.Teal,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        text.uppercase(),
+        modifier = modifier.padding(top = 20.dp, bottom = 8.dp),
+        color = Dash.Muted,
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+    )
+}
+
+/** A rounded card that groups a few rows — one card per section, never a wall of rows. */
+@Composable
+fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Dash.Surface)
+            .border(1.dp, Dash.Border, shape),
+        content = content,
+    )
+}
+
+/**
+ * One tappable row: icon, label, optional supporting line, trailing chevron.
+ *
+ * Labels read in their own script's direction (the support row is Arabic on every phone) while
+ * staying on the list's side.
+ */
+@Composable
+fun ActionRow(
+    icon: Painter,
+    label: String,
+    supporting: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val side = if (LocalLayoutDirection.current == LayoutDirection.Ltr) TextAlign.Left else TextAlign.Right
+    val own = TextStyle(textDirection = TextDirection.Content, textAlign = side)
+    ListItem(
+        headlineContent = { Text(label, style = MaterialTheme.typography.bodyLarge.merge(own)) },
+        supportingContent = supporting?.let {
+            { Text(it, color = Dash.Muted, style = MaterialTheme.typography.bodySmall.merge(own)) }
+        },
+        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        trailingContent = trailing ?: {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                tint = Dash.Muted,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
     )
 }
 
@@ -168,8 +248,8 @@ fun DashLink(text: String, onClick: () -> Unit) {
 fun Byline(modifier: Modifier = Modifier) {
     // The build in every screenshot a user sends.
     Text(
-        "${stringResource(R.string.made_by)} · v${dev.caraalink.BuildConfig.VERSION_NAME} (${dev.caraalink.BuildConfig.GIT_SHA})",
-        modifier, color = Dash.Muted, fontSize = 11.sp,
+        "${stringResource(R.string.made_by)} \u00B7 v${dev.caraalink.BuildConfig.VERSION_NAME} (${dev.caraalink.BuildConfig.GIT_SHA})",
+        modifier, color = Dash.Muted, style = MaterialTheme.typography.labelMedium,
     )
 }
 
@@ -177,12 +257,12 @@ fun Byline(modifier: Modifier = Modifier) {
 @Composable
 fun DashTopBar(onOpenSettings: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
     ) {
         Column {
-            Text(stringResource(R.string.app_name).uppercase(), color = Dash.Teal, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+            Text(stringResource(R.string.app_name), color = Dash.Text, style = MaterialTheme.typography.titleLarge)
             Byline()
         }
         IconButton(onClick = onOpenSettings) {
