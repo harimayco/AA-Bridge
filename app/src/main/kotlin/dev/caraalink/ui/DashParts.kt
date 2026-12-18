@@ -170,7 +170,7 @@ fun AmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 
 /** The quiet secondary action. 48dp tall so it is a real touch target, not a line of text. */
 @Composable
-fun DashLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun DashLink(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .heightIn(min = 48.dp)

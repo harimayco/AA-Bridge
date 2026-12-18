@@ -58,6 +58,22 @@ English is the default, Indonesian is in `values-in`. On a phone set to Indonesi
 is Indonesian; on any other phone it is English. The web-login strings that used to be Indonesian
 inside the default resources moved to `values-in`, so nothing is mixed on one screen any more.
 
+## Ad skip in fullscreen
+
+Auto-skip only worked in the pane, not in the player's fullscreen: there WebView paints the video
+with a **native fullscreen view on top of the page**, so the Skip button stays in the DOM but
+nothing is tappable, and the synthesised tap lands on the WebView underneath it.
+
+In fullscreen the skipper now finishes the ad through the video element (`currentTime` to its end)
+instead — and still only once YouTube's own Skip button is present in the DOM, the same rule as
+the tap path. Normal mode is unchanged (the proven real tap). The log says which path ran:
+
+```
+[web-pane] html fullscreen on
+[web-pane] ad: skipped in fullscreen (seek)
+[web-pane] html fullscreen off
+```
+
 ## Not yet in this build
 
 - **Advanced** still opens the old preference screen. It inherits the theme not at all yet; moving

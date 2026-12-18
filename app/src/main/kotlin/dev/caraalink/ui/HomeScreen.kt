@@ -329,7 +329,7 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
         }
         HomeState.SEARCHING, HomeState.CONNECTING -> {
             Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_use_another_car), onOpenNearby)
+            DashLink(stringResource(R.string.home_use_another_car), onClick = onOpenNearby)
         }
         HomeState.WAITING_HOTSPOT -> {
             Spacer(Modifier.height(4.dp))
@@ -347,7 +347,7 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             Spacer(Modifier.height(4.dp))
             GlowButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
             Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_choose_car), onOpenNearby)
+            DashLink(stringResource(R.string.home_choose_car), onClick = onOpenNearby)
             // Also the way back after either waiting mode gave up: there is no car to search for then.
             DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
             DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }

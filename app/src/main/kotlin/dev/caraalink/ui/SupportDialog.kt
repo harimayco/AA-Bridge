@@ -82,8 +82,8 @@ fun SupportDialog(onDismiss: () -> Unit, onSupported: () -> Unit) = Dialog(onDis
                 }
             }
             DashLink(stringResource(if (egypt) R.string.support_not_in_egypt else R.string.support_in_egypt)) { egypt = !egypt }
-            DashLink(stringResource(R.string.support_not_now), onDismiss)
-            DashLink(stringResource(R.string.support_already), onSupported)
+            DashLink(stringResource(R.string.support_not_now), onClick = onDismiss)
+            DashLink(stringResource(R.string.support_already), onClick = onSupported)
         }
     }
 }

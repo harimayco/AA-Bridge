@@ -128,6 +128,21 @@ class WebPane(
                 tapAt(x, y)
             }
         }
+
+        /**
+         * The page finished an ad from script by seeking it to its end.
+         *
+         * Used only while the page is in HTML5 fullscreen, where the skip button exists in the DOM
+         * but is painted by the WebView's native fullscreen view, not by the page -- a synthesised
+         * tap goes to the WebView underneath and hits nothing.
+         */
+        @JavascriptInterface
+        fun adSeeked() {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAdSkipAt < 2_000) return
+            lastAdSkipAt = now
+            logger.log("ad: skipped in fullscreen (seek)")
+        }
     }
 
     init {
@@ -362,6 +377,16 @@ class WebPane(
         web.reload()
     }
 
+    /**
+     * Told by the presentation when the page's HTML5 fullscreen view is attached or removed.
+     *
+     * The ad skipper asks the page's DOM first; this flag covers the case where the DOM does not
+     * reflect that Chromium handed the video to the native fullscreen view.
+     */
+    fun setHtmlFullscreen(on: Boolean) {
+        web.evaluateJavascript("window.__aaBridgeFullscreen = " + (if (on) "true" else "false") + ";", null)
+    }
+
     private fun hideBar() {
         bar.visibility = View.GONE
         showPill.visibility = View.VISIBLE
@@ -470,11 +495,35 @@ class WebPane(
                 signal(function(){ AaBridgeHud.adProbe(sig); });
               }
 
+              // In HTML5 fullscreen the WebView paints the video with a native view on top of the
+              // page: the skip button is still in the DOM, but nothing on screen can be tapped and a
+              // synthesised tap lands on the WebView underneath. So fullscreen finishes the ad
+              // through the video element instead -- still only once YouTube has put its own Skip
+              // button there, the same rule as the tap path.
+              function inFullscreen(){
+                return !!(document.fullscreenElement || document.webkitFullscreenElement
+                          || window.__aaBridgeFullscreen);
+              }
+
+              function seekAd(){
+                var v = document.querySelector('#movie_player video')
+                     || document.querySelector('.ad-showing video')
+                     || document.querySelector('video');
+                if (!v || !isFinite(v.duration) || v.duration <= 0) return false;
+                try {
+                  v.currentTime = Math.max(0, v.duration - 0.05);
+                  if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function(){}); }
+                } catch (e) { return false; }
+                signal(function(){ AaBridgeHud.adSeeked(); });
+                return true;
+              }
+
               function clickSkip(){
                 for (var i = 0; i < SKIP.length; i++) {
                   var b = document.querySelector(SKIP[i]);
                   if (!b) continue;
                   clickedAt = Date.now();
+                  if (inFullscreen() && seekAd()) return true;
                   var r = b.getBoundingClientRect();
                   if (r.width > 2 && r.height > 2) {
                     // A script click is ignored by YouTube (isTrusted). Hand the button's own
