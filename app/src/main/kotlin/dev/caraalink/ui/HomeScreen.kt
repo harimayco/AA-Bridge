@@ -367,10 +367,10 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }
         HomeState.NEEDS_TAP -> {
-            GlowButton(stringResource(R.string.open_aa)) { AndroidAutoServer.openSettings(context) }
+            GlowButton(stringResource(R.string.open_aa), onClick = { AndroidAutoServer.openSettings(context) })
         }
         HomeState.NOT_FOUND -> {
-            GlowButton(stringResource(R.string.home_try_again)) { retryWireless(context, connection) }
+            GlowButton(stringResource(R.string.home_try_again), onClick = { retryWireless(context, connection) })
             OtherWays {
                 ActionRow(painterResource(R.drawable.ic_car), stringResource(R.string.home_choose_car)) { onOpenNearby() }
                 ActionRow(
@@ -384,9 +384,10 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             }
         }
         HomeState.WIFI_OFF -> {
-            GlowButton(stringResource(R.string.home_wifi_settings)) {
-                context.startActivity(Intent(Settings.Panel.ACTION_WIFI))
-            }
+            GlowButton(
+                stringResource(R.string.home_wifi_settings),
+                onClick = { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) },
+            )
             OtherWays {
                 ActionRow(
                     rememberVectorPainter(Icons.Rounded.Refresh),
