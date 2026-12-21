@@ -165,4 +165,8 @@
     <string name="support_in_egypt">Di Mesir?</string>
     <string name="car_support_line">Dukung dengan harga secangkir kopi, misalnya 50 atau 100 EGP</string>
     <string name="car_support_open_aa">Buka Android Auto</string>
+
+    <!-- Cockpit home. -->
+    <string name="home_other_ways">Cara lain</string>
+    <string name="strip_none">—</string>
 </resources>

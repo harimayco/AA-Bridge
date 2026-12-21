@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,13 +17,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,13 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -98,12 +97,15 @@ private fun rememberConnection(): ConnectionSnapshot {
     return snapshot
 }
 
-/** The wordmark on screens without the settings gear. */
+/** The wordmark on screens without the gear and language chip (Setup). */
 @Composable
 fun BrandBar(modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 24.dp, vertical = 18.dp)) {
-        Text(stringResource(R.string.app_name), color = Dash.Text, style = MaterialTheme.typography.titleLarge)
-        Byline()
+    Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Text(
+            stringResource(R.string.app_name).uppercase(),
+            color = Dash.Text,
+            style = MaterialTheme.typography.titleLarge,
+        )
     }
 }
 
@@ -138,13 +140,12 @@ private fun stopLink(context: Context) {
     context.startService(Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_STOP))
 }
 
-/** Zips the logs and opens the share sheet; shared by the Home shortcut and Settings. */
+/** Zips the logs and opens the share sheet; shared by Settings and Setup. */
 suspend fun shareLogs(context: Context) {
     val intent = withContext(Dispatchers.IO) { DiagnosticLogger(context, "app").shareAllLogsIntent() }
     context.startActivity(Intent.createChooser(intent, null))
 }
 
-/** Kept for Setup; Settings opens the share sheet from its own row. */
 @Composable
 fun SendLogsLink() {
     val context = LocalContext.current
@@ -158,11 +159,11 @@ fun SendLogsLink() {
 }
 
 /**
- * Home: one status card that is the same shape in every state, then the shortcuts that are always
- * available. Nothing on this screen is decoration; every control opens something.
+ * Home in the cockpit style: one left-aligned status block, an instrument strip, one amber primary
+ * action, then flat hairline-separated rows. No cards around the status, no banner, no bottom bar.
  */
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupportBanner: Boolean, onOpenSupport: () -> Unit) {
+fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val context = LocalContext.current
     val serverRunning = rememberServerRunning()
     val connection = rememberConnection()
@@ -172,16 +173,21 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
     val carName = connection.carName ?: searchName ?: stringResource(R.string.state_connected)
     val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
     var showLanguage by remember { mutableStateOf(false) }
-    val tint: Color = when {
+
+    val kicker = when (state) {
+        HomeState.READY -> R.string.ring_ready
+        HomeState.NEEDS_TAP -> R.string.ring_needs_tap
+        HomeState.CONNECTED -> R.string.ring_connected
+        HomeState.SEARCHING -> R.string.ring_searching
+        HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> R.string.ring_connecting
+        HomeState.NOT_FOUND -> R.string.ring_not_found
+        HomeState.WIFI_OFF -> R.string.ring_wifi_off
+    }
+    val dotColor: Color = when {
         alert -> Dash.Warning
         state == HomeState.CONNECTED -> Dash.Success
-        else -> Dash.Accent
-    }
-    val icon: Painter = when (state) {
-        HomeState.NEEDS_TAP -> painterResource(R.drawable.ic_touch_app)
-        HomeState.NOT_FOUND, HomeState.WIFI_OFF -> rememberVectorPainter(Icons.Rounded.Warning)
-        HomeState.SEARCHING, HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> painterResource(R.drawable.ic_wifi)
-        else -> painterResource(R.drawable.ic_car)
+        state == HomeState.SEARCHING || state == HomeState.CONNECTING || state == HomeState.WAITING_HOTSPOT -> Dash.Accent
+        else -> Dash.Muted
     }
     val title = when (state) {
         HomeState.READY -> stringResource(R.string.home_ready_title)
@@ -211,111 +217,108 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
         HomeState.WIFI_OFF -> R.string.home_wifi_off_body
     }
 
-    Column(
-        Modifier.fillMaxSize().background(Dash.Background).systemBarsPadding(),
-    ) {
+    val cable = carConnected && connection.link == CarLink.CABLE
+    val linkValue = when {
+        !carConnected -> stringResource(R.string.strip_none)
+        cable -> stringResource(R.string.link_cable_short)
+        else -> stringResource(R.string.link_wireless_short)
+    }
+    val linkLamp = when {
+        carConnected -> Lamp.ON
+        state == HomeState.WIFI_OFF -> Lamp.ALERT
+        else -> Lamp.OFF
+    }
+
+    Column(Modifier.fillMaxSize().dashBackdrop().systemBarsPadding()) {
         DashTopBar(
             languageCode = AppLanguage.code(context),
             onOpenLanguage = { showLanguage = true },
             onOpenSettings = onOpenSettings,
         )
-        if (showSupportBanner) SupportBanner(onOpenSupport, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(12.dp))
-            StatusCard(icon = icon, tint = tint, title = title, body = stringResource(body)) {
-                if (state == HomeState.WAITING_HOTSPOT) {
-                    val status = when (connection.hotspotStatus) {
-                        HotspotStatus.SEARCHING -> R.string.home_hotspot_searching
-                        HotspotStatus.GREETED -> R.string.home_hotspot_greeted
-                        HotspotStatus.NOT_FOUND -> R.string.home_hotspot_not_found
-                        HotspotStatus.IDLE -> null
-                    }
-                    status?.let {
-                        Text(
-                            stringResource(it),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Warning else Dash.Muted,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
+            Spacer(Modifier.height(14.dp))
+
+            // --- The status block: kicker, one sentence, then what to do about it. ---
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(kicker).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (alert) Dash.Warning else Dash.Muted,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = Dash.Text)
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(body), style = MaterialTheme.typography.bodyLarge, color = Dash.Muted)
+
+            if (state == HomeState.WAITING_HOTSPOT) {
+                Spacer(Modifier.height(12.dp))
+                val status = when (connection.hotspotStatus) {
+                    HotspotStatus.SEARCHING -> R.string.home_hotspot_searching
+                    HotspotStatus.GREETED -> R.string.home_hotspot_greeted
+                    HotspotStatus.NOT_FOUND -> R.string.home_hotspot_not_found
+                    HotspotStatus.IDLE -> null
+                }
+                status?.let {
                     Text(
-                        stringResource(R.string.home_hotspot_waiting_hint),
+                        stringResource(it),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Dash.Muted,
-                        textAlign = TextAlign.Center,
+                        color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Warning else Dash.Muted,
                     )
-                    connection.hotspotAddress?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.home_hotspot_address, it),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Dash.Muted,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                    Spacer(Modifier.height(6.dp))
                 }
-                if (state == HomeState.NEEDS_TAP) {
+                Text(
+                    stringResource(R.string.home_hotspot_waiting_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Dash.Muted,
+                )
+                connection.hotspotAddress?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.home_hotspot_address, it),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Dash.Muted,
+                    )
+                }
+            }
+            if (state == HomeState.NEEDS_TAP) {
+                Spacer(Modifier.height(14.dp))
+                MenuHint(stringResource(R.string.menu_start_server))
+            }
+            if (state == HomeState.NOT_FOUND) {
+                connection.suggestion?.let { found ->
                     Spacer(Modifier.height(14.dp))
-                    MenuHint(stringResource(R.string.menu_start_server))
+                    SuggestionTile(found.name) { startWireless(context, found.address, found.name) }
                 }
-                if (state == HomeState.NOT_FOUND) {
-                    connection.suggestion?.let { found ->
-                        Spacer(Modifier.height(14.dp))
-                        SuggestionTile(found.name) { startWireless(context, found.address, found.name) }
-                    }
-                }
-                HomeActions(state, connection, onOpenNearby)
             }
 
-            SectionLabel(stringResource(R.string.home_section_shortcuts), Modifier.fillMaxWidth())
-            GroupCard {
-                ActionRow(
-                    icon = painterResource(R.drawable.ic_server),
-                    label = stringResource(R.string.open_aa),
-                    supporting = stringResource(R.string.open_aa_hint),
-                ) { AndroidAutoServer.openSettings(context) }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Dash.Border))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val cable = carConnected && connection.link == CarLink.CABLE
-            Telltale(
-                painterResource(R.drawable.ic_server),
-                stringResource(if (serverRunning) R.string.state_running else R.string.state_off),
-                if (serverRunning) Lamp.ON else Lamp.ALERT,
-                Modifier.weight(1f),
+            Spacer(Modifier.height(22.dp))
+            StatusStrip(
+                server = (if (serverRunning) stringResource(R.string.state_running) else stringResource(R.string.state_off)) to
+                    (if (serverRunning) Lamp.ON else Lamp.ALERT),
+                link = linkValue to linkLamp,
+                car = (if (carConnected) stringResource(R.string.state_connected) else stringResource(R.string.strip_none)) to
+                    (if (carConnected) Lamp.ON else Lamp.OFF),
             )
-            Telltale(
-                painterResource(if (cable) R.drawable.ic_usb else R.drawable.ic_wifi),
-                stringResource(
-                    when {
-                        !carConnected -> R.string.tile_link
-                        cable -> R.string.link_cable_short
-                        else -> R.string.link_wireless_short
-                    },
-                ),
-                when {
-                    carConnected -> Lamp.ON
-                    state == HomeState.WIFI_OFF -> Lamp.ALERT
-                    else -> Lamp.OFF
-                },
-                Modifier.weight(1f),
-            )
-            Telltale(
-                painterResource(R.drawable.ic_car),
-                stringResource(if (carConnected) R.string.state_connected else R.string.state_not_connected),
-                if (carConnected) Lamp.ON else Lamp.OFF,
-                Modifier.weight(1f),
-            )
+
+            Spacer(Modifier.height(20.dp))
+            Hairline()
+            Spacer(Modifier.height(20.dp))
+
+            HomeActions(state, connection, onOpenNearby)
+
+            // --- Always available, whatever the state: the way into Android Auto itself. ---
+            Spacer(Modifier.height(18.dp))
+            ActionRow(
+                icon = painterResource(R.drawable.ic_server),
+                label = stringResource(R.string.open_aa),
+                supporting = stringResource(R.string.open_aa_hint),
+            ) { AndroidAutoServer.openSettings(context) }
+            Spacer(Modifier.height(28.dp))
         }
         if (showLanguage) {
             LanguagePickerDialog(
@@ -330,67 +333,94 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
     }
 }
 
-/** The actions of the current state, inside the status card; each state offers its own next step. */
+/**
+ * The primary action and the secondary rows of the current state. Every state offers exactly one
+ * filled button at most; everything else is a flat row under "Other ways".
+ */
 @Composable
 private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpenNearby: () -> Unit) {
     val context = LocalContext.current
     when (state) {
         HomeState.READY -> {
-            Spacer(Modifier.height(4.dp))
             GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
-            DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }
+            OtherWays {
+                ActionRow(
+                    painterResource(R.drawable.ic_wifi),
+                    stringResource(R.string.home_hotspot),
+                ) { startHotspot(context) }
+                ActionRow(
+                    painterResource(R.drawable.ic_devices),
+                    stringResource(R.string.home_shared_network),
+                ) { startSharedNetwork(context) }
+            }
         }
         HomeState.SEARCHING, HomeState.CONNECTING -> {
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_use_another_car), onClick = onOpenNearby)
+            Spacer(Modifier.height(2.dp))
+            ActionRow(painterResource(R.drawable.ic_car), stringResource(R.string.home_use_another_car)) { onOpenNearby() }
         }
         HomeState.WAITING_HOTSPOT -> {
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+            Spacer(Modifier.height(2.dp))
+            ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }
         HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS || connection.link == CarLink.HOTSPOT) {
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+            Spacer(Modifier.height(2.dp))
+            ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }
         HomeState.NEEDS_TAP -> {
-            Spacer(Modifier.height(4.dp))
-            AmberButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
+            GlowButton(stringResource(R.string.open_aa)) { AndroidAutoServer.openSettings(context) }
         }
         HomeState.NOT_FOUND -> {
-            Spacer(Modifier.height(4.dp))
-            GlowButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_choose_car), onClick = onOpenNearby)
-            // Also the way back after either waiting mode gave up: there is no car to search for then.
-            DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
-            DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }
+            GlowButton(stringResource(R.string.home_try_again)) { retryWireless(context, connection) }
+            OtherWays {
+                ActionRow(painterResource(R.drawable.ic_car), stringResource(R.string.home_choose_car)) { onOpenNearby() }
+                ActionRow(
+                    painterResource(R.drawable.ic_wifi),
+                    stringResource(R.string.home_hotspot),
+                ) { startHotspot(context) }
+                ActionRow(
+                    painterResource(R.drawable.ic_devices),
+                    stringResource(R.string.home_shared_network),
+                ) { startSharedNetwork(context) }
+            }
         }
         HomeState.WIFI_OFF -> {
-            Spacer(Modifier.height(4.dp))
-            AmberButton(stringResource(R.string.home_wifi_settings), { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) })
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_try_again)) { retryWireless(context, connection) }
+            GlowButton(stringResource(R.string.home_wifi_settings)) {
+                context.startActivity(Intent(Settings.Panel.ACTION_WIFI))
+            }
+            OtherWays {
+                ActionRow(
+                    rememberVectorPainter(Icons.Rounded.Refresh),
+                    stringResource(R.string.home_try_again),
+                ) { retryWireless(context, connection) }
+            }
         }
     }
+}
+
+/** Label + flat rows for the alternatives to the primary action. */
+@Composable
+private fun OtherWays(content: @Composable () -> Unit) {
+    Spacer(Modifier.height(16.dp))
+    SectionLabel(stringResource(R.string.home_other_ways))
+    content()
 }
 
 /** A device with the remembered car's name, one tap away. */
 @Composable
 private fun SuggestionTile(name: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(Dash.Surface)
-            .border(1.dp, Dash.Accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .border(1.dp, Dash.Border, shape)
             .clickable(onClick = onClick)
-            .padding(14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_car), contentDescription = null, tint = Dash.Accent)
+        Icon(painterResource(R.drawable.ic_car), contentDescription = null, tint = Dash.Accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.home_found_nearby, name), color = Dash.Text, style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.home_found_nearby, name), color = Dash.Text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Start)
     }
 }

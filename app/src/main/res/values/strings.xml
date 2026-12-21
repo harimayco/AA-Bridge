@@ -169,4 +169,8 @@
     <string name="language_in">Bahasa Indonesia</string>
     <string name="close">Close</string>
     <string name="settings_section_general">General</string>
+
+    <!-- Cockpit home. -->
+    <string name="home_other_ways">Other ways</string>
+    <string name="strip_none">—</string>
 </resources>

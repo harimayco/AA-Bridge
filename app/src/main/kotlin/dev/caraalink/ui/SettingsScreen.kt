@@ -53,14 +53,14 @@ import kotlinx.coroutines.launch
 /** Page with a back arrow and a title; Settings, Help, About and Nearby share it. */
 @Composable
 fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxSize().dashGlow(), color = Color.Transparent, contentColor = Dash.Text) {
+    Surface(Modifier.fillMaxSize().dashBackdrop(), color = Color.Transparent, contentColor = Dash.Text) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.action_back),
-                        tint = Dash.Accent,
+                        tint = Dash.Text,
                     )
                 }
                 Spacer(Modifier.width(4.dp))

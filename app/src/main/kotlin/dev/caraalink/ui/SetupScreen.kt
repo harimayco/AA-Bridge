@@ -110,7 +110,7 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
     }
     val shown = step.coerceIn(1, SETUP_STEPS)
 
-    Surface(Modifier.fillMaxSize().dashGlow(), color = Color.Transparent, contentColor = Dash.Text) {
+    Surface(Modifier.fillMaxSize().dashBackdrop(), color = Color.Transparent, contentColor = Dash.Text) {
         Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
             BrandBar()
             Column(Modifier.padding(horizontal = 20.dp)) {
@@ -191,7 +191,7 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
 private fun StepCard(number: Int, current: Int, title: Int, body: Int, action: (@Composable () -> Unit)?) {
     val done = number < current
     val active = number == current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier
             .fillMaxWidth()

@@ -78,8 +78,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     Screen.HOME -> HomeScreen(
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onOpenNearby = { openNearby(Screen.HOME) },
-                        showSupportBanner = supportBanner,
-                        onOpenSupport = { supportPopup = true },
                     )
                     Screen.SETTINGS -> SettingsScreen(
                         onBack = back,
