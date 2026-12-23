@@ -102,13 +102,23 @@ class AaCarPresentation(
             // Closing is not final: a driver often closes and reopens within a few seconds. Report
             // it immediately and AA reconnects to the full panel and back again -- two black
             // screens for one round trip.
+            splitSettleRetries = 0
             main.removeCallbacks(closeSplitReport)
             main.postDelayed(closeSplitReport, 2500)
             return@Runnable
         }
         val usable = split.width - dp(SplitLayout.DIVIDER_DP)
         val height = split.height
-        if (usable <= 0 || height <= 0) return@Runnable
+        if (usable <= 0 || height <= 0) {
+            // Not laid out yet (a settle scheduled from onCreate can beat the first layout).
+            // Dropping it for good was one of the ways a split never reconnected at all.
+            if (splitSettleRetries < 3) {
+                splitSettleRetries += 1
+                main.postDelayed(splitSettle, 400)
+            }
+            return@Runnable
+        }
+        splitSettleRetries = 0
         val aaWidth = (usable * split.fraction).toInt()
         // Below this the pane cannot show Android Auto at all -- "web full screen" is exactly this
         // case, fraction 0. Reporting a 1-pixel pane made the phone negotiate margins for a sliver,
@@ -129,6 +139,9 @@ class AaCarPresentation(
         // Long enough that the driver can nudge the divider twice without paying two reconnects.
         main.postDelayed(splitSettle, 1_500)
     }
+
+    /** Settle attempts dropped for a not-yet-laid-out split; bounded so a dead layout cannot loop. */
+    private var splitSettleRetries = 0
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -276,7 +289,13 @@ class AaCarPresentation(
                 ),
             )
             split.webVisible = true
+            webLogger.log("split open ${target.title} (controls in pane)")
             main.postDelayed(webPerfLog, 15_000)
+            // The handshake that created this presentation was negotiated before the pane existed
+            // (or with a stale target), so the split shape still has to be reported -- without
+            // this, a car that connected with the panel already open kept a full-panel AA session
+            // until the driver happened to drag the divider.
+            scheduleSplitSettle()
         }
         area.addView(
             starting,
@@ -534,6 +553,9 @@ class AaCarPresentation(
         }
         if (webPane?.target == target) {
             split.webVisible = true
+            // Same page, but the split may have been hidden (web fullscreen) or rebuilt since:
+            // reporting the settle again is what makes AA re-shape itself for the pane.
+            scheduleSplitSettle()
             return
         }
         // Switching destination reuses the host but not the renderer: a fresh WebView is cheaper
@@ -584,6 +606,9 @@ class AaCarPresentation(
                     fractionBeforeFullscreen = split.fraction
                     split.fraction = 0f
                 }
+                // Entering reports "hidden" and leaving reports the restored pane; without this
+                // the exit never reached the reconnect decision at all.
+                scheduleSplitSettle()
             }
         },
         onEditable = { focused -> if (focused) showKeyboard() else hideKeyboard() },
