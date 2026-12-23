@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -174,21 +173,31 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
     var showLanguage by remember { mutableStateOf(false) }
 
-    val kicker = when (state) {
-        HomeState.READY -> R.string.ring_ready
-        HomeState.NEEDS_TAP -> R.string.ring_needs_tap
-        HomeState.CONNECTED -> R.string.ring_connected
-        HomeState.SEARCHING -> R.string.ring_searching
-        HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> R.string.ring_connecting
-        HomeState.NOT_FOUND -> R.string.ring_not_found
-        HomeState.WIFI_OFF -> R.string.ring_wifi_off
-    }
     val dotColor: Color = when {
         alert -> Dash.Warning
         state == HomeState.CONNECTED -> Dash.Success
         state == HomeState.SEARCHING || state == HomeState.CONNECTING || state == HomeState.WAITING_HOTSPOT -> Dash.Accent
         else -> Dash.Muted
     }
+    val heroProgress: Float = when (state) {
+        HomeState.READY -> 0.38f
+        HomeState.SEARCHING -> 0.68f
+        HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> 0.78f
+        HomeState.CONNECTED -> 1f
+        HomeState.NEEDS_TAP -> 0.84f
+        HomeState.NOT_FOUND -> 0.58f
+        HomeState.WIFI_OFF -> 0.52f
+    }
+    val heroCode: String = when (state) {
+        HomeState.READY -> "READY"
+        HomeState.SEARCHING -> "SEARCH"
+        HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> "LINK"
+        HomeState.CONNECTED -> "LINKED"
+        HomeState.NEEDS_TAP -> "ACTION"
+        HomeState.NOT_FOUND -> "NO CAR"
+        HomeState.WIFI_OFF -> "WIFI"
+    }
+    val heroBusy = state == HomeState.SEARCHING || state == HomeState.CONNECTING || state == HomeState.WAITING_HOTSPOT
     val title = when (state) {
         HomeState.READY -> stringResource(R.string.home_ready_title)
         HomeState.NEEDS_TAP -> stringResource(R.string.home_needs_tap_title)
@@ -240,16 +249,15 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
         ) {
             Spacer(Modifier.height(14.dp))
 
-            // --- The status block: kicker, one sentence, then what to do about it. ---
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    stringResource(kicker).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (alert) Dash.Warning else Dash.Muted,
-                )
-            }
+            // --- The cockpit hero: the car, its gauge and the airflow behind it. The status
+            // words and dot are in the plate/gauge, so the block below starts at the title. ---
+            CockpitHero(
+                tone = dotColor,
+                progress = heroProgress,
+                plate = heroCode,
+                headlightsOn = state != HomeState.READY,
+                busy = heroBusy,
+            )
             Spacer(Modifier.height(10.dp))
             Text(title, style = MaterialTheme.typography.headlineMedium, color = Dash.Text)
             Spacer(Modifier.height(6.dp))
