@@ -23,6 +23,8 @@ class CarAALinkApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Apply the user's language choice before any activity is created.
+        dev.caraalink.ui.AppLanguage.apply(this)
         installCrashLogger()
         startSelfLogcatCapture()
         dev.caraalink.settings.AppSettings.applyFastVideoDefaults(this)

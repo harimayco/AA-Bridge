@@ -21,6 +21,10 @@ object AaSplitTarget {
      * difference between "the pane got a little wider" and "AA has to restart": several different
      * widths all resolve to the same 720x1280, and reconnecting for those was six black screens a
      * minute while dragging.
+     *
+     * This is only set once a handshake actually establishes (see [confirmApplied]). Marking it at
+     * decision time meant one failed reconnect latched the new shape as "applied" and no later
+     * settle ever tried again.
      */
     @Volatile
     private var lastResolution: AaServiceDiscovery.AaResolution? = null
@@ -28,6 +32,13 @@ object AaSplitTarget {
     /** Shape last handed to Android Auto, so a resize can be judged against what it already has. */
     @Volatile
     private var lastAspect = 0f
+
+    /** A reconnect that has been decided but has not established yet. */
+    @Volatile
+    private var pendingResolution: AaServiceDiscovery.AaResolution? = null
+
+    @Volatile
+    private var pendingAspect = 0f
 
     @Volatile
     var reconnects: Int = 0
@@ -47,38 +58,84 @@ object AaSplitTarget {
 
     fun height(): Int = paneHeight
 
+    fun appliedResolution(): AaServiceDiscovery.AaResolution? = lastResolution
+
+    fun appliedAspect(): Float = lastAspect
+
+    fun pendingResolution(): AaServiceDiscovery.AaResolution? = pendingResolution
+
+    fun pendingAspect(): Float = pendingAspect
+
     /**
      * Records the pane and reports whether Android Auto's resolution would actually change.
      *
-     * True only then, so a settle that resolves to the same resolution costs nothing.
+     * True only then, so a settle that resolves to the same resolution costs nothing. A true here
+     * only *reserves* the new shape as pending; it becomes the applied one in [confirmApplied]
+     * when the handshake establishes, and [abandonPending] forgets it if every attempt fails.
      */
+    @Synchronized
     fun shouldApply(
         resolution: AaServiceDiscovery.AaResolution,
         width: Int,
         height: Int,
     ): Boolean {
         val aspect = width.toFloat() / height.coerceAtLeast(1)
-        val classChanged = resolution != lastResolution
+        // Judge against what is already in play: the pending reconnect if there is one, else the
+        // last established shape. A second settle for the shape already being negotiated is a skip.
+        val effectiveResolution = pendingResolution ?: lastResolution
+        val effectiveAspect = if (pendingResolution != null) pendingAspect else lastAspect
+        val classChanged = resolution != effectiveResolution
         // The margins that shape Android Auto to the pane are negotiated in the same handshake, so a
         // pane whose shape drifted far enough needs one reconnect to render at the new shape. Below
         // this threshold the picture is simply rescaled, and the bars are too small to matter.
-        val drifted = lastAspect > 0f &&
-            kotlin.math.abs(aspect - lastAspect) / lastAspect > ASPECT_DRIFT
+        val drifted = effectiveAspect > 0f &&
+            kotlin.math.abs(aspect - effectiveAspect) / effectiveAspect > ASPECT_DRIFT
         paneWidth = width
         paneHeight = height
         if (!classChanged && !drifted) return false
-        lastResolution = resolution
-        lastAspect = aspect
+        pendingResolution = resolution
+        pendingAspect = aspect
         reconnects += 1
         return true
     }
 
+    /**
+     * The handshake established at [resolution]: it becomes the applied shape. Uses the pane's
+     * current aspect, which may have moved within the same resolution class while negotiating.
+     * A stale confirmation (a newer pending shape has superseded this one) is ignored.
+     */
+    @Synchronized
+    fun confirmApplied(resolution: AaServiceDiscovery.AaResolution) {
+        if (pendingResolution != resolution) return
+        lastResolution = resolution
+        lastAspect = if (paneHeight > 0) paneWidth.toFloat() / paneHeight else pendingAspect
+        pendingResolution = null
+        pendingAspect = 0f
+    }
+
+    /**
+     * Every reconnect attempt failed: forget the pending shape and the previously applied one, so
+     * the next settle (any drag, reopen, or preset) is free to trigger a fresh reconnect instead
+     * of being told this shape is already in effect. The pane dimensions stay recorded, so the
+     * full open path still negotiates for the split.
+     */
+    @Synchronized
+    fun abandonPending() {
+        pendingResolution = null
+        pendingAspect = 0f
+        lastResolution = null
+        lastAspect = 0f
+    }
+
     /** Back to a full-screen session: the next handshake must use the whole panel again. */
+    @Synchronized
     fun clear() {
         paneWidth = 0
         paneHeight = 0
         lastResolution = null
         lastAspect = 0f
+        pendingResolution = null
+        pendingAspect = 0f
         lastPortraitLayout = null
     }
 

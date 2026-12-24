@@ -9,7 +9,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,13 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,15 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.caraalink.R
@@ -96,18 +96,15 @@ private fun rememberConnection(): ConnectionSnapshot {
     return snapshot
 }
 
-/** The wordmark on screens without the settings gear. */
+/** The wordmark on screens without the gear and language chip (Setup). */
 @Composable
 fun BrandBar(modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 24.dp, vertical = 18.dp)) {
+    Column(modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
         Text(
             stringResource(R.string.app_name).uppercase(),
-            color = Dash.Teal,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.5.sp,
+            color = Dash.Text,
+            style = MaterialTheme.typography.titleLarge,
         )
-        Byline()
     }
 }
 
@@ -142,8 +139,30 @@ private fun stopLink(context: Context) {
     context.startService(Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_STOP))
 }
 
+/** Zips the logs and opens the share sheet; shared by Settings and Setup. */
+suspend fun shareLogs(context: Context) {
+    val intent = withContext(Dispatchers.IO) { DiagnosticLogger(context, "app").shareAllLogsIntent() }
+    context.startActivity(Intent.createChooser(intent, null))
+}
+
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupportBanner: Boolean, onOpenSupport: () -> Unit) {
+fun SendLogsLink() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    DashLink(stringResource(R.string.home_send_logs)) {
+        scope.launch {
+            runCatching { shareLogs(context) }
+                .onFailure { Toast.makeText(context, it.toString(), Toast.LENGTH_LONG).show() }
+        }
+    }
+}
+
+/**
+ * Home in the cockpit style: one left-aligned status block, an instrument strip, one amber primary
+ * action, then flat hairline-separated rows. No cards around the status, no banner, no bottom bar.
+ */
+@Composable
+fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val context = LocalContext.current
     val serverRunning = rememberServerRunning()
     val connection = rememberConnection()
@@ -152,69 +171,100 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
     val searchName = carToRetry(connection, AppSettings.wirelessCar(context))?.name
     val carName = connection.carName ?: searchName ?: stringResource(R.string.state_connected)
     val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
-    Column(
-        Modifier
-            .fillMaxSize()
-            .dashGlow(
-                when {
-                    alert -> Dash.GlowAmber
-                    state == HomeState.READY -> Dash.GlowIdle
-                    else -> Dash.GlowTeal
-                },
-            )
-            .systemBarsPadding(),
-    ) {
-        DashTopBar(onOpenSettings)
-        if (showSupportBanner) SupportBanner(onOpenSupport, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    var showLanguage by remember { mutableStateOf(false) }
+
+    val dotColor: Color = when {
+        alert -> Dash.Warning
+        state == HomeState.CONNECTED -> Dash.Success
+        state == HomeState.SEARCHING || state == HomeState.CONNECTING || state == HomeState.WAITING_HOTSPOT -> Dash.Accent
+        else -> Dash.Muted
+    }
+    val heroProgress: Float = when (state) {
+        HomeState.READY -> 0.38f
+        HomeState.SEARCHING -> 0.68f
+        HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> 0.78f
+        HomeState.CONNECTED -> 1f
+        HomeState.NEEDS_TAP -> 0.84f
+        HomeState.NOT_FOUND -> 0.58f
+        HomeState.WIFI_OFF -> 0.52f
+    }
+    val heroCode: String = when (state) {
+        HomeState.READY -> "READY"
+        HomeState.SEARCHING -> "SEARCH"
+        HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> "LINK"
+        HomeState.CONNECTED -> "LINKED"
+        HomeState.NEEDS_TAP -> "ACTION"
+        HomeState.NOT_FOUND -> "NO CAR"
+        HomeState.WIFI_OFF -> "WIFI"
+    }
+    val heroBusy = state == HomeState.SEARCHING || state == HomeState.CONNECTING || state == HomeState.WAITING_HOTSPOT
+    val title = when (state) {
+        HomeState.READY -> stringResource(R.string.home_ready_title)
+        HomeState.NEEDS_TAP -> stringResource(R.string.home_needs_tap_title)
+        HomeState.CONNECTED -> carName
+        HomeState.SEARCHING, HomeState.CONNECTING -> searchName ?: stringResource(R.string.nearby_your_car)
+        HomeState.WAITING_HOTSPOT -> stringResource(R.string.home_hotspot_waiting_title)
+        HomeState.NOT_FOUND -> if (connection.wireless == WirelessPhase.FAILED) {
+            stringResource(R.string.home_failed_title, searchName ?: "")
+        } else {
+            stringResource(R.string.home_not_found_title)
+        }
+        HomeState.WIFI_OFF -> stringResource(R.string.home_wifi_off_title)
+    }
+    val body = when (state) {
+        HomeState.READY -> R.string.home_ready_body
+        HomeState.NEEDS_TAP -> R.string.home_needs_tap_body
+        HomeState.CONNECTED -> R.string.home_connected_body
+        HomeState.SEARCHING -> R.string.home_searching_body
+        HomeState.CONNECTING -> R.string.home_connecting_body
+        HomeState.WAITING_HOTSPOT -> if (connection.waitingOn == WaitingOn.SHARED_NETWORK) {
+            R.string.home_shared_waiting_body
+        } else {
+            R.string.home_hotspot_waiting_body
+        }
+        HomeState.NOT_FOUND -> R.string.home_not_found_body
+        HomeState.WIFI_OFF -> R.string.home_wifi_off_body
+    }
+
+    val cable = carConnected && connection.link == CarLink.CABLE
+    val linkValue = when {
+        !carConnected -> stringResource(R.string.strip_none)
+        cable -> stringResource(R.string.link_cable_short)
+        else -> stringResource(R.string.link_wireless_short)
+    }
+    val linkLamp = when {
+        carConnected -> Lamp.ON
+        state == HomeState.WIFI_OFF -> Lamp.ALERT
+        else -> Lamp.OFF
+    }
+
+    Column(Modifier.fillMaxSize().dashBackdrop().systemBarsPadding()) {
+        DashTopBar(
+            languageCode = AppLanguage.code(context),
+            onOpenLanguage = { showLanguage = true },
+            onOpenSettings = onOpenSettings,
+        )
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(20.dp))
-            val car = painterResource(R.drawable.ic_car)
-            val warning = rememberVectorPainter(Icons.Rounded.Warning)
-            when (state) {
-                HomeState.READY -> StatusRing(RingMode.IDLE, car, stringResource(R.string.ring_ready))
-                HomeState.SEARCHING -> StatusRing(RingMode.SPIN, car, stringResource(R.string.ring_searching))
-                HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> StatusRing(RingMode.SPIN, car, stringResource(R.string.ring_connecting))
-                HomeState.CONNECTED -> StatusRing(RingMode.FULL, car, stringResource(R.string.ring_connected))
-                HomeState.NEEDS_TAP -> StatusRing(RingMode.ALERT, painterResource(R.drawable.ic_touch_app), stringResource(R.string.ring_needs_tap))
-                HomeState.NOT_FOUND -> StatusRing(RingMode.ALERT, warning, stringResource(R.string.ring_not_found))
-                HomeState.WIFI_OFF -> StatusRing(RingMode.ALERT, warning, stringResource(R.string.ring_wifi_off))
-            }
-            Spacer(Modifier.height(22.dp))
-            val title = when (state) {
-                HomeState.READY -> stringResource(R.string.home_ready_title)
-                HomeState.NEEDS_TAP -> stringResource(R.string.home_needs_tap_title)
-                HomeState.CONNECTED -> carName
-                HomeState.SEARCHING, HomeState.CONNECTING -> searchName ?: stringResource(R.string.nearby_your_car)
-                HomeState.WAITING_HOTSPOT -> stringResource(R.string.home_hotspot_waiting_title)
-                HomeState.NOT_FOUND -> if (connection.wireless == WirelessPhase.FAILED) {
-                    stringResource(R.string.home_failed_title, searchName ?: "")
-                } else {
-                    stringResource(R.string.home_not_found_title)
-                }
-                HomeState.WIFI_OFF -> stringResource(R.string.home_wifi_off_title)
-            }
-            val body = when (state) {
-                HomeState.READY -> R.string.home_ready_body
-                HomeState.NEEDS_TAP -> R.string.home_needs_tap_body
-                HomeState.CONNECTED -> R.string.home_connected_body
-                HomeState.SEARCHING -> R.string.home_searching_body
-                HomeState.CONNECTING -> R.string.home_connecting_body
-                HomeState.WAITING_HOTSPOT -> if (connection.waitingOn == WaitingOn.SHARED_NETWORK) {
-                    R.string.home_shared_waiting_body
-                } else {
-                    R.string.home_hotspot_waiting_body
-                }
-                HomeState.NOT_FOUND -> R.string.home_not_found_body
-                HomeState.WIFI_OFF -> R.string.home_wifi_off_body
-            }
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = Dash.Text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+
+            // --- The cockpit hero: the car, its gauge and the airflow behind it. The status
+            // words and dot are in the plate/gauge, so the block below starts at the title. ---
+            CockpitHero(
+                tone = dotColor,
+                progress = heroProgress,
+                plate = heroCode,
+                headlightsOn = state != HomeState.READY,
+                busy = heroBusy,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = Dash.Text)
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(body), style = MaterialTheme.typography.bodyLarge, color = Dash.Muted, textAlign = TextAlign.Center)
+            Text(stringResource(body), style = MaterialTheme.typography.bodyLarge, color = Dash.Muted)
+
             if (state == HomeState.WAITING_HOTSPOT) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 val status = when (connection.hotspotStatus) {
                     HotspotStatus.SEARCHING -> R.string.home_hotspot_searching
                     HotspotStatus.GREETED -> R.string.home_hotspot_greeted
@@ -225,8 +275,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                     Text(
                         stringResource(it),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Amber else Dash.Muted,
-                        textAlign = TextAlign.Center,
+                        color = if (connection.hotspotStatus == HotspotStatus.NOT_FOUND) Dash.Warning else Dash.Muted,
                     )
                     Spacer(Modifier.height(6.dp))
                 }
@@ -234,119 +283,153 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit, showSupport
                     stringResource(R.string.home_hotspot_waiting_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Dash.Muted,
-                    textAlign = TextAlign.Center,
                 )
-                // A head unit with a manual address field can be pointed straight at us.
                 connection.hotspotAddress?.let {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(R.string.home_hotspot_address, it),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = Dash.Muted,
-                        textAlign = TextAlign.Center,
                     )
                 }
             }
             if (state == HomeState.NEEDS_TAP) {
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(14.dp))
                 MenuHint(stringResource(R.string.menu_start_server))
             }
             if (state == HomeState.NOT_FOUND) {
-                connection.suggestion?.let { found -> Spacer(Modifier.height(18.dp)); SuggestionTile(found.name) { startWireless(context, found.address, found.name) } }
+                connection.suggestion?.let { found ->
+                    Spacer(Modifier.height(14.dp))
+                    SuggestionTile(found.name) { startWireless(context, found.address, found.name) }
+                }
             }
-            Spacer(Modifier.height(24.dp))
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally)) {
-                Telltale(painterResource(R.drawable.ic_server), stringResource(R.string.tile_server), if (serverRunning) Lamp.ON else Lamp.ALERT)
-                val cable = carConnected && connection.link == CarLink.CABLE
-                Telltale(
-                    painterResource(if (cable) R.drawable.ic_usb else R.drawable.ic_wifi),
-                    stringResource(
-                        when {
-                            !carConnected -> R.string.tile_link
-                            cable -> R.string.link_cable_short
-                            else -> R.string.link_wireless_short
-                        },
-                    ),
-                    when {
-                        carConnected -> Lamp.ON
-                        state == HomeState.WIFI_OFF -> Lamp.ALERT
-                        else -> Lamp.OFF
-                    },
-                )
-                Telltale(painterResource(R.drawable.ic_car), stringResource(R.string.tile_car), if (carConnected) Lamp.ON else Lamp.OFF)
-            }
-            Spacer(Modifier.height(16.dp))
+
+            Spacer(Modifier.height(22.dp))
+            StatusStrip(
+                server = (if (serverRunning) stringResource(R.string.state_running) else stringResource(R.string.state_off)) to
+                    (if (serverRunning) Lamp.ON else Lamp.ALERT),
+                link = linkValue to linkLamp,
+                car = (if (carConnected) stringResource(R.string.state_connected) else stringResource(R.string.strip_none)) to
+                    (if (carConnected) Lamp.ON else Lamp.OFF),
+            )
+
+            Spacer(Modifier.height(20.dp))
+            Hairline()
+            Spacer(Modifier.height(20.dp))
+
             HomeActions(state, connection, onOpenNearby)
-            SendLogsLink()
+
+            // --- Always available, whatever the state: the way into Android Auto itself. ---
+            Spacer(Modifier.height(18.dp))
+            ActionRow(
+                icon = painterResource(R.drawable.ic_server),
+                label = stringResource(R.string.open_aa),
+                supporting = stringResource(R.string.open_aa_hint),
+            ) { AndroidAutoServer.openSettings(context) }
+            Spacer(Modifier.height(28.dp))
+        }
+        if (showLanguage) {
+            LanguagePickerDialog(
+                current = AppLanguage.current(context),
+                onPick = { tag ->
+                    showLanguage = false
+                    if (tag != AppLanguage.current(context)) AppLanguage.set(context, tag)
+                },
+                onDismiss = { showLanguage = false },
+            )
         }
     }
 }
 
-/** The main and secondary actions; each state offers its own next step. */
+/**
+ * The primary action and the secondary rows of the current state. Every state offers exactly one
+ * filled button at most; everything else is a flat row under "Other ways".
+ */
 @Composable
 private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpenNearby: () -> Unit) {
     val context = LocalContext.current
     when (state) {
         HomeState.READY -> {
             GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
-            DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }
+            OtherWays {
+                ActionRow(
+                    painterResource(R.drawable.ic_wifi),
+                    stringResource(R.string.home_hotspot),
+                ) { startHotspot(context) }
+                ActionRow(
+                    painterResource(R.drawable.ic_devices),
+                    stringResource(R.string.home_shared_network),
+                ) { startSharedNetwork(context) }
+            }
         }
-        HomeState.SEARCHING, HomeState.CONNECTING -> DashLink(stringResource(R.string.home_use_another_car), onOpenNearby)
-        HomeState.WAITING_HOTSPOT -> DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+        HomeState.SEARCHING, HomeState.CONNECTING -> {
+            Spacer(Modifier.height(2.dp))
+            ActionRow(painterResource(R.drawable.ic_car), stringResource(R.string.home_use_another_car)) { onOpenNearby() }
+        }
+        HomeState.WAITING_HOTSPOT -> {
+            Spacer(Modifier.height(2.dp))
+            ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
+        }
         HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS || connection.link == CarLink.HOTSPOT) {
-            DashLink(stringResource(R.string.home_disconnect)) { stopLink(context) }
+            Spacer(Modifier.height(2.dp))
+            ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }
-        HomeState.NEEDS_TAP -> AmberButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
+        HomeState.NEEDS_TAP -> {
+            GlowButton(stringResource(R.string.open_aa), onClick = { AndroidAutoServer.openSettings(context) })
+        }
         HomeState.NOT_FOUND -> {
-            GlowButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_choose_car), onOpenNearby)
-            // Also the way back after either waiting mode gave up: there is no car to search for then.
-            DashLink(stringResource(R.string.home_hotspot)) { startHotspot(context) }
-            DashLink(stringResource(R.string.home_shared_network)) { startSharedNetwork(context) }
+            GlowButton(stringResource(R.string.home_try_again), onClick = { retryWireless(context, connection) })
+            OtherWays {
+                ActionRow(painterResource(R.drawable.ic_car), stringResource(R.string.home_choose_car)) { onOpenNearby() }
+                ActionRow(
+                    painterResource(R.drawable.ic_wifi),
+                    stringResource(R.string.home_hotspot),
+                ) { startHotspot(context) }
+                ActionRow(
+                    painterResource(R.drawable.ic_devices),
+                    stringResource(R.string.home_shared_network),
+                ) { startSharedNetwork(context) }
+            }
         }
         HomeState.WIFI_OFF -> {
-            AmberButton(stringResource(R.string.home_wifi_settings), { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) })
-            Spacer(Modifier.height(4.dp))
-            DashLink(stringResource(R.string.home_try_again)) { retryWireless(context, connection) }
+            GlowButton(
+                stringResource(R.string.home_wifi_settings),
+                onClick = { context.startActivity(Intent(Settings.Panel.ACTION_WIFI)) },
+            )
+            OtherWays {
+                ActionRow(
+                    rememberVectorPainter(Icons.Rounded.Refresh),
+                    stringResource(R.string.home_try_again),
+                ) { retryWireless(context, connection) }
+            }
         }
     }
 }
 
-/** Zips the logs and opens the share sheet, so a tester far away can send them over any chat app. */
+/** Label + flat rows for the alternatives to the primary action. */
 @Composable
-fun SendLogsLink() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    Spacer(Modifier.height(4.dp))
-    DashLink(stringResource(R.string.home_send_logs)) {
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { DiagnosticLogger(context, "app").shareAllLogsIntent() } }
-                .onSuccess { context.startActivity(Intent.createChooser(it, null)) }
-                .onFailure { Toast.makeText(context, it.toString(), Toast.LENGTH_LONG).show() }
-        }
-    }
+private fun OtherWays(content: @Composable () -> Unit) {
+    Spacer(Modifier.height(16.dp))
+    SectionLabel(stringResource(R.string.home_other_ways))
+    content()
 }
 
 /** A device with the remembered car's name, one tap away. */
 @Composable
 private fun SuggestionTile(name: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Dash.Tile)
-            .border(1.dp, Dash.Teal.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .clip(shape)
+            .background(Dash.Surface)
+            .border(1.dp, Dash.Border, shape)
             .clickable(onClick = onClick)
-            .padding(14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_car), contentDescription = null, tint = Dash.Teal)
+        Icon(painterResource(R.drawable.ic_car), contentDescription = null, tint = Dash.Accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.home_found_nearby, name), color = Dash.Text, style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.home_found_nearby, name), color = Dash.Text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Start)
     }
 }

@@ -128,6 +128,34 @@ class WebPane(
                 tapAt(x, y)
             }
         }
+
+        /**
+         * The page finished an ad from script by seeking it to its end.
+         *
+         * Used only while the page is in HTML5 fullscreen, where the skip button exists in the DOM
+         * but is painted by the WebView's native fullscreen view, not by the page -- a synthesised
+         * tap goes to the WebView underneath and hits nothing.
+         */
+        @JavascriptInterface
+        fun adSeeked() {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAdSkipAt < 2_000) return
+            lastAdSkipAt = now
+            logger.log("ad: skipped in fullscreen (seek)")
+        }
+
+        /**
+         * How long the ad skipper's own timer took per run, once every 15 s.
+         *
+         * Sanitised here because the page supplies the strings: digits and a dot only, short.
+         */
+        @JavascriptInterface
+        fun adCost(avgMs: String, maxMs: String, ticks: String) {
+            val avg = avgMs.filter { it.isDigit() || it == '.' }.take(8)
+            val max = maxMs.filter { it.isDigit() || it == '.' }.take(8)
+            val n = ticks.filter { it.isDigit() }.take(4)
+            logger.log("ad skipper cost: avg=${avg}ms max=${max}ms ticks=$n")
+        }
     }
 
     init {
@@ -362,6 +390,16 @@ class WebPane(
         web.reload()
     }
 
+    /**
+     * Told by the presentation when the page's HTML5 fullscreen view is attached or removed.
+     *
+     * The ad skipper asks the page's DOM first; this flag covers the case where the DOM does not
+     * reflect that Chromium handed the video to the native fullscreen view.
+     */
+    fun setHtmlFullscreen(on: Boolean) {
+        web.evaluateJavascript("window.__aaBridgeFullscreen = " + (if (on) "true" else "false") + ";", null)
+    }
+
     private fun hideBar() {
         bar.visibility = View.GONE
         showPill.visibility = View.VISIBLE
@@ -470,11 +508,35 @@ class WebPane(
                 signal(function(){ AaBridgeHud.adProbe(sig); });
               }
 
+              // In HTML5 fullscreen the WebView paints the video with a native view on top of the
+              // page: the skip button is still in the DOM, but nothing on screen can be tapped and a
+              // synthesised tap lands on the WebView underneath. So fullscreen finishes the ad
+              // through the video element instead -- still only once YouTube has put its own Skip
+              // button there, the same rule as the tap path.
+              function inFullscreen(){
+                return !!(document.fullscreenElement || document.webkitFullscreenElement
+                          || window.__aaBridgeFullscreen);
+              }
+
+              function seekAd(){
+                var v = document.querySelector('#movie_player video')
+                     || document.querySelector('.ad-showing video')
+                     || document.querySelector('video');
+                if (!v || !isFinite(v.duration) || v.duration <= 0) return false;
+                try {
+                  v.currentTime = Math.max(0, v.duration - 0.05);
+                  if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function(){}); }
+                } catch (e) { return false; }
+                signal(function(){ AaBridgeHud.adSeeked(); });
+                return true;
+              }
+
               function clickSkip(){
                 for (var i = 0; i < SKIP.length; i++) {
                   var b = document.querySelector(SKIP[i]);
                   if (!b) continue;
                   clickedAt = Date.now();
+                  if (inFullscreen() && seekAd()) return true;
                   var r = b.getBoundingClientRect();
                   if (r.width > 2 && r.height > 2) {
                     // A script click is ignored by YouTube (isTrusted). Hand the button's own
@@ -496,7 +558,7 @@ class WebPane(
               // player element when it navigates in-page, and an observer left on the old node goes
               // quiet for good; two querySelectors twice a second cost nothing next to decoding a
               // video, and this cannot silently stop working.
-              function tick(){
+              function tickBody(){
                 var ad = adShowing();
                 var now = Date.now();
                 // The shape only matters for diagnosis, so it is sampled when an ad is on screen or
@@ -510,6 +572,27 @@ class WebPane(
                 if (!clickSkip() && now - seenAt > 10000) {
                   seenAt = now;
                   signal(function(){ AaBridgeHud.adSeen(); });
+                }
+              }
+
+              // Cost of the skipper itself, reported once every 15 s so "it is cheap" is a measured
+              // fact and not an assertion. Two performance.now() calls per tick (twice a second).
+              var perfAt = Date.now(), perfN = 0, perfSum = 0, perfMax = 0;
+              function tick(){
+                if (!window.performance || !performance.now) { tickBody(); return; }
+                var t0 = performance.now();
+                tickBody();
+                var dt = performance.now() - t0;
+                perfSum += dt;
+                perfN++;
+                if (dt > perfMax) perfMax = dt;
+                var now = Date.now();
+                if (now - perfAt >= 15000 && perfN > 0) {
+                  var n = perfN, avg = perfSum / n, mx = perfMax;
+                  perfAt = now; perfN = 0; perfSum = 0; perfMax = 0;
+                  signal(function(){
+                    AaBridgeHud.adCost(avg.toFixed(2), mx.toFixed(2), n.toString());
+                  });
                 }
               }
 

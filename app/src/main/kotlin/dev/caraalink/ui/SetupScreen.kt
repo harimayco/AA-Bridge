@@ -1,7 +1,5 @@
 package dev.caraalink.ui
 
-import androidx.compose.ui.graphics.Color
-import dev.caraalink.ui.theme.Dash
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -11,8 +9,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,19 +22,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,10 +42,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -58,6 +54,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.caraalink.R
 import dev.caraalink.aa.AndroidAutoServer
 import dev.caraalink.settings.AppSettings
+import dev.caraalink.ui.theme.Dash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -82,6 +79,8 @@ private fun progress(context: Context, serverRunning: Boolean) = SetupProgress(
     serverRunning = serverRunning,
     carConnectedOnce = AppSettings.carConnectedOnce(context),
 )
+
+private const val SETUP_STEPS = 4
 
 @Composable
 fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
@@ -109,14 +108,35 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
     val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         requested = true
     }
+    val shown = step.coerceIn(1, SETUP_STEPS)
 
-    Surface(Modifier.fillMaxSize().dashGlow(Dash.GlowIdle), color = Color.Transparent, contentColor = Dash.Text) {
+    Surface(Modifier.fillMaxSize().dashBackdrop(), color = Color.Transparent, contentColor = Dash.Text) {
         Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
             BrandBar()
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineMedium)
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineMedium, color = Dash.Text)
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.setup_subtitle), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.setup_subtitle),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Dash.Muted,
+                )
+                Spacer(Modifier.height(18.dp))
+
+                // Where you are: one line and a bar, so a half-finished setup never feels like a wall.
+                Text(
+                    stringResource(R.string.setup_step, shown, SETUP_STEPS),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Dash.Muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Dash.Track),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(shown / SETUP_STEPS.toFloat()).height(6.dp).background(Dash.Accent),
+                    )
+                }
                 Spacer(Modifier.height(20.dp))
 
                 StepCard(1, step, R.string.setup_perm_title, R.string.setup_perm_body) {
@@ -134,22 +154,31 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
                 StepCard(2, step, R.string.setup_dev_title, R.string.setup_dev_body) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         GlowButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
-                        TextButton(onClick = {
+                        DashLink(stringResource(R.string.setup_dev_done)) {
                             AppSettings.setDevModeConfirmed(context, true)
                             step = 3
-                        }) { Text(stringResource(R.string.setup_dev_done)) }
+                        }
                     }
                 }
                 StepCard(3, step, R.string.setup_server_title, R.string.setup_server_body) {
-                    Column {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         MenuHint(stringResource(R.string.menu_start_server))
                         Spacer(Modifier.height(12.dp))
                         GlowButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
                     }
                 }
                 StepCard(4, step, R.string.setup_car_title, R.string.setup_car_body) {
-                    TextButton(onClick = onOpenNearby) { Text(stringResource(R.string.home_connect_wireless)) }
+                    GlowButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
                 }
+                if (step in 2..4) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        DashLink(stringResource(R.string.setup_skip)) {
+                            AppSettings.setSetupComplete(context, true)
+                            onDone()
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SendLogsLink() }
                 Spacer(Modifier.height(24.dp))
             }
@@ -160,33 +189,39 @@ fun SetupScreen(onDone: () -> Unit, onOpenNearby: () -> Unit) {
 /** One checklist row: ticked when [number] < [current], highlighted with its action when it is [current]. */
 @Composable
 private fun StepCard(number: Int, current: Int, title: Int, body: Int, action: (@Composable () -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
     val done = number < current
     val active = number == current
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        colors = CardDefaults.cardColors(containerColor = if (active) colors.surfaceContainerHigh else colors.surfaceContainerLow),
-        border = if (active) BorderStroke(1.5.dp, colors.primary) else null,
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(shape)
+            .background(if (active) Dash.SurfaceHigh else Dash.Surface)
+            .border(1.dp, if (active) Dash.Accent else Dash.Border, shape)
+            .padding(16.dp),
     ) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(
-                Modifier.size(32.dp).background(
-                    when {
-                        done -> colors.primary
-                        active -> colors.primaryContainer
-                        else -> colors.surfaceVariant
-                    },
-                    CircleShape,
-                ),
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            done -> Dash.Success
+                            active -> Dash.Accent.copy(alpha = 0.16f)
+                            else -> Dash.Track
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (done) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = Dash.InkSuccess, modifier = Modifier.size(20.dp))
                 } else {
                     Text(
                         number.toString(),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        color = if (active) Dash.Accent else Dash.Muted,
                     )
                 }
             }
@@ -194,16 +229,15 @@ private fun StepCard(number: Int, current: Int, title: Int, body: Int, action: (
                 Text(
                     stringResource(title),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (done || active) colors.onSurface else colors.onSurfaceVariant,
+                    color = if (done || active) Dash.Text else Dash.Muted,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                if (active && action != null) {
-                    Spacer(Modifier.height(12.dp))
-                    action()
-                }
+                Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = Dash.Muted)
             }
+        }
+        if (active && action != null) {
+            Spacer(Modifier.height(14.dp))
+            action()
         }
     }
 }

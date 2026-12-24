@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** Picture of what to tap in Android Auto: the ⋮ button, then [highlight] in its menu. */
@@ -30,7 +29,7 @@ fun MenuHint(highlight: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(40.dp).background(colors.surfaceVariant, CircleShape),
+            Modifier.size(44.dp).background(colors.surfaceVariant, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = colors.onSurfaceVariant)
@@ -43,7 +42,6 @@ fun MenuHint(highlight: String, modifier: Modifier = Modifier) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             color = colors.onPrimaryContainer,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
         )
     }
 }

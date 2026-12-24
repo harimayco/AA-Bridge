@@ -1,192 +1,348 @@
 package dev.caraalink.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.caraalink.R
 import dev.caraalink.ui.theme.Dash
+import dev.caraalink.ui.theme.Grotesk
+import dev.caraalink.ui.theme.Mono
 
-enum class RingMode { IDLE, SPIN, FULL, ALERT }
-
-/** The dashboard's soft light behind the ring; its colour follows the status. */
-fun Modifier.dashGlow(glow: Color): Modifier = background(Dash.Background).drawBehind {
-    drawRect(Brush.radialGradient(listOf(glow, Dash.Background), center = Offset(size.width / 2, size.height * 0.3f), radius = size.width * 1.1f))
+/**
+ * The cockpit backdrop: near-black with a faint engineering dot grid. One draw pass, no animation.
+ */
+fun Modifier.dashBackdrop(): Modifier = drawBehind {
+    drawRect(Dash.Background)
+    val step = 26.dp.toPx()
+    val radius = 1.1.dp.toPx()
+    val dot = Color.White.copy(alpha = 0.045f)
+    var y = step / 2f
+    while (y < size.height) {
+        var x = step / 2f
+        while (x < size.width) {
+            drawCircle(dot, radius, Offset(x, y))
+            x += step
+        }
+        y += step
+    }
 }
 
-/** The status ring: spins while searching, fills and breathes when connected, turns amber when it needs the driver. */
+/** A 1dp hairline in the border colour; the cockpit's main separator instead of boxes. */
 @Composable
-fun StatusRing(mode: RingMode, icon: Painter, label: String, modifier: Modifier = Modifier) {
-    val motion = rememberInfiniteTransition(label = "ring")
-    val angle by motion.animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "spin")
-    val breath by motion.animateFloat(0.55f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "breath")
-    val colors = if (mode == RingMode.ALERT) listOf(Dash.Amber, Dash.Orange, Dash.Amber) else listOf(Dash.Teal, Dash.Cyan, Dash.Teal)
-    val labelColor = when (mode) {
-        RingMode.IDLE -> Dash.Muted
-        RingMode.ALERT -> Dash.Amber
-        else -> Dash.Teal
-    }
-    Box(modifier.size(176.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val width = 11.dp.toPx()
-            val inset = 14.dp.toPx()
-            val arcSize = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
-            val topLeft = Offset(inset, inset)
-            drawArc(Dash.Track, 0f, 360f, false, topLeft, arcSize, style = Stroke(width))
-            if (mode == RingMode.IDLE) return@Canvas
-            val brush = Brush.sweepGradient(colors)
-            val sweep = if (mode == RingMode.SPIN) 95f else 360f
-            val glowAlpha = if (mode == RingMode.SPIN) 0.35f else 0.3f * breath
-            rotate(if (mode == RingMode.SPIN) angle else -90f) {
-                // Wide faint strokes under the ring read as glow without a blur pass.
-                drawArc(brush, 0f, sweep, false, topLeft, arcSize, alpha = glowAlpha * 0.5f, style = Stroke(width * 3.2f, cap = StrokeCap.Round))
-                drawArc(brush, 0f, sweep, false, topLeft, arcSize, alpha = glowAlpha, style = Stroke(width * 1.9f, cap = StrokeCap.Round))
-                drawArc(brush, 0f, sweep, false, topLeft, arcSize, style = Stroke(width, cap = StrokeCap.Round))
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null, tint = if (mode == RingMode.IDLE) Dash.Muted else Dash.Text, modifier = Modifier.size(46.dp))
-            Spacer(Modifier.height(6.dp))
-            Text(label.uppercase(), color = labelColor, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        }
-    }
+fun Hairline(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(Dash.Border))
 }
 
 enum class Lamp { ON, OFF, ALERT }
 
-/** One indicator light, like a car's instrument cluster: teal when fine, amber when it needs the driver, dim when off. */
+/**
+ * One cell of the instrument strip: a small mono label with a status dot, and the value in mono
+ * underneath. The dot carries the colour; the word carries the meaning.
+ */
 @Composable
-fun Telltale(icon: Painter, label: String, lamp: Lamp) {
-    val color = when (lamp) {
-        Lamp.ON -> Dash.Teal
-        Lamp.ALERT -> Dash.Amber
-        Lamp.OFF -> Color(0xFF34444A)
+fun StripCell(label: String, value: String, lamp: Lamp, modifier: Modifier = Modifier) {
+    val dot = when (lamp) {
+        Lamp.ON -> Dash.Success
+        Lamp.ALERT -> Dash.Warning
+        Lamp.OFF -> Dash.Off
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(48.dp).drawBehind {
-                if (lamp != Lamp.OFF) drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.3f), Color.Transparent)))
-            },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+    val valueColor = when (lamp) {
+        Lamp.ON -> Dash.Text
+        Lamp.ALERT -> Dash.Warning
+        Lamp.OFF -> Dash.Muted
+    }
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(6.dp))
+            Text(label.uppercase(), color = Dash.Muted, style = MaterialTheme.typography.labelMedium)
         }
-        Text(label.uppercase(), color = if (lamp == Lamp.OFF) Color(0xFF56656B) else Dash.Muted, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            value.uppercase(),
+            color = valueColor,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = Mono,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                letterSpacing = 0.6.sp,
+            ),
+            maxLines = 1,
+        )
     }
 }
 
-/** The main action when things are fine: a teal outline that glows. */
+/** Server / Link / Car in one row, separated by hairlines. */
+@Composable
+fun StatusStrip(
+    server: Pair<String, Lamp>,
+    link: Pair<String, Lamp>,
+    car: Pair<String, Lamp>,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        StripCell(stringResource(R.string.tile_server), server.first, server.second, Modifier.weight(1f))
+        Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(30.dp).background(Dash.Border))
+        StripCell(stringResource(R.string.tile_link), link.first, link.second, Modifier.weight(1f))
+        Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(30.dp).background(Dash.Border))
+        StripCell(stringResource(R.string.tile_car), car.first, car.second, Modifier.weight(1f))
+    }
+}
+
+/** The main action: solid signal amber, dark ink, 52dp minimum, grows with the system font. */
 @Composable
 fun GlowButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Dash.Teal.copy(alpha = 0.07f))
-            .border(BorderStroke(1.5.dp, Dash.Teal.copy(alpha = 0.85f)), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Dash.Accent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Dash.Teal, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+        Text(
+            text,
+            color = Dash.Ink,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
-/** The main action when something needs the driver. */
+/** In the cockpit amber is both "the action" and "needs you", so the alert button is the same one. */
 @Composable
-fun AmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    GlowButton(text, onClick, modifier)
+
+/** The quiet secondary action. 48dp tall so it is a real touch target, not a line of text. */
+@Composable
+fun DashLink(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .fillMaxWidth()
-            .height(54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(Dash.Amber, Dash.Orange)))
-            .clickable(onClick = onClick),
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color(0xFF1A0F02), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+        Text(text, color = Dash.Accent, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
-/** The quiet secondary action under the main one. */
+/** A section heading: mono, uppercase, tracked. The cockpit's only small-caps label. */
 @Composable
-fun DashLink(text: String, onClick: () -> Unit) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text,
-        color = Dash.Teal,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        text.uppercase(),
+        modifier = modifier.padding(top = 20.dp, bottom = 8.dp),
+        color = Dash.Muted,
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp),
     )
 }
 
-/** The author's name, under the wordmark and at the foot of Settings. */
+/** A rounded card that groups a few rows — flat surface, small radius, hairline border. */
+@Composable
+fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Dash.Surface)
+            .border(1.dp, Dash.Border, shape),
+        content = content,
+    )
+}
+
+/**
+ * One tappable row: muted line icon, label, optional supporting line, trailing arrow. A hairline on
+ * top separates it from whatever is above (a card's own border or the previous row).
+ */
+@Composable
+fun ActionRow(
+    icon: Painter,
+    label: String,
+    supporting: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val side = if (LocalLayoutDirection.current == LayoutDirection.Ltr) TextAlign.Left else TextAlign.Right
+    val own = TextStyle(textDirection = TextDirection.Content, textAlign = side)
+    ListItem(
+        headlineContent = { Text(label, style = MaterialTheme.typography.bodyLarge.merge(own)) },
+        supportingContent = supporting?.let {
+            { Text(it, color = Dash.Muted, style = MaterialTheme.typography.bodySmall.merge(own)) }
+        },
+        leadingContent = { Icon(icon, contentDescription = null, tint = Dash.Muted, modifier = Modifier.size(22.dp)) },
+        trailingContent = trailing ?: {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                tint = Dash.Off,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier
+            .drawBehind {
+                drawLine(
+                    color = Dash.Border,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .clickable(onClick = onClick),
+    )
+}
+
+/** The author's name and build tag — Settings footer and About only, never the top bar. */
 @Composable
 fun Byline(modifier: Modifier = Modifier) {
-    // The build in every screenshot a user sends.
     Text(
-        "${stringResource(R.string.made_by)} · v${dev.caraalink.BuildConfig.VERSION_NAME} (${dev.caraalink.BuildConfig.GIT_SHA})",
-        modifier, color = Dash.Muted, fontSize = 11.sp,
+        "${stringResource(R.string.made_by)} \u00B7 v${dev.caraalink.BuildConfig.VERSION_NAME} (${dev.caraalink.BuildConfig.GIT_SHA})",
+        modifier, color = Dash.Muted, style = MaterialTheme.typography.labelMedium,
     )
 }
 
-/** "AA BRIDGE" wordmark with the settings gear. */
+/**
+ * Top bar: wordmark on the left, language chip (code + chevron) and the settings gear on the right.
+ * No byline, no build hash — those live in About.
+ */
 @Composable
-fun DashTopBar(onOpenSettings: () -> Unit) {
+fun DashTopBar(languageCode: String, onOpenLanguage: () -> Unit, onOpenSettings: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column {
-            Text(stringResource(R.string.app_name).uppercase(), color = Dash.Teal, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
-            Byline()
-        }
-        IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings), tint = Dash.Teal)
+        Text(
+            stringResource(R.string.app_name).uppercase(),
+            color = Dash.Text,
+            style = MaterialTheme.typography.titleLarge.copy(fontFamily = Grotesk, letterSpacing = 0.8.sp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val label = stringResource(R.string.language_change) + ": " + languageCode
+            Row(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenLanguage)
+                    .semantics { contentDescription = label }
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(languageCode.uppercase(), color = Dash.Text, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    painterResource(R.drawable.ic_chevron_down),
+                    contentDescription = null,
+                    tint = Dash.Muted,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.settings),
+                    tint = Dash.Muted,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
+}
+
+/** System default, English, Bahasa Indonesia -- a plain radio list, readable in either language. */
+@Composable
+fun LanguagePickerDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val options = listOf(
+        AppLanguage.SYSTEM to stringResource(R.string.language_system),
+        AppLanguage.ENGLISH to stringResource(R.string.language_en),
+        AppLanguage.INDONESIAN to stringResource(R.string.language_in),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.language_title), style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column {
+                options.forEach { (tag, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onPick(tag) }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = current == tag,
+                            onClick = { onPick(tag) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = Dash.Accent,
+                                unselectedColor = Dash.Muted,
+                            ),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, color = Dash.Text, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.close), color = Dash.Accent)
+            }
+        },
+    )
 }

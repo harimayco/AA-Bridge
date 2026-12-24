@@ -129,6 +129,8 @@ class CarSession(
 
     private fun release() {
         released = true
+        reconnectGeneration += 1
+        main.removeCallbacks(reconnectStartRunnable)
         mediaButtons.release()
         aaWatchdog.removeCallbacksAndMessages(null)
         dev.caraalink.web.WebLauncherBus.detach()
@@ -218,7 +220,14 @@ class CarSession(
             }
             logger.log("openAndroidAuto: starting AA session probe")
             val probe = dev.caraalink.aa.AaSessionProbe(context)
-            probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
+            probe.onEstablished = {
+                AndroidAutoServer.cancelNeedsTap(context)
+                // A split shape may be waiting on this handshake (the surface-null reconnect path
+                // lands here); confirming it here is what stops the next settle re-triggering.
+                dev.caraalink.aa.AaSplitTarget.pendingResolution()?.let {
+                    dev.caraalink.aa.AaSplitTarget.confirmApplied(it)
+                }
+            }
             probe.onGaveUp = { main.post { onAaNotResponding() } }
             probe.start()
             openingAa = false
@@ -230,6 +239,22 @@ class CarSession(
     @Volatile private var pollThread: Thread? = null
 
     /**
+     * Reconnect pacing, made cancellable. Each request bumps [reconnectGeneration]; the delayed
+     * start and the gave-up retry carry the generation they were scheduled under and do nothing
+     * once superseded. Before this they were anonymous postDelayed lambdas that could not be
+     * cancelled, so two settles in quick succession started two probes -- the second killing the
+     * first mid-handshake -- and an old probe's retry could tear down its replacement.
+     */
+    private var reconnectGeneration = 0
+    private var reconnectStartGeneration = 0
+    private var reconnectStartAttempt = 1
+    private val reconnectStartRunnable = Runnable {
+        if (!released && reconnectStartGeneration == reconnectGeneration) {
+            startReconnectProbe(reconnectStartGeneration, reconnectStartAttempt)
+        }
+    }
+
+    /**
      * Reconnects AA without touching what is on the car's screen.
      *
      * AA resolves its video size once per handshake, so a split resize needs a new session. The
@@ -239,55 +264,76 @@ class CarSession(
      * changes is the picture inside the AA pane.
      */
     private fun reconnectAaKeepingDisplay(attempt: Int = 1) {
+        val generation = ++reconnectGeneration
+        reconnectStartGeneration = generation
+        reconnectStartAttempt = attempt
         aaWatchdog.removeCallbacks(aaWatchdogTick)
         dev.caraalink.aa.AaSessionProbe.active?.stop()
         aaDecoder?.stop()
         aaDecoder = null
         // Gearhead holds the previous session for ~2s after it goes away; the normal open path
         // waits 2s for exactly that reason. Starting a probe inside that window is how the phone
-        // ends up connected to nothing, with Android Auto frozen on its last frame.
-        main.postDelayed({
-            if (released) return@postDelayed
-            val surface = display.currentAaSurface()
-            if (surface == null) {
-                // Nothing on screen to decode into yet; the normal open path is the right one.
-                openAndroidAuto()
-                return@postDelayed
+        // ends up connected to nothing, with Android Auto frozen on its last frame. A newer
+        // settle supersedes this start (generation check in the runnable).
+        main.removeCallbacks(reconnectStartRunnable)
+        main.postDelayed(reconnectStartRunnable, 2_600)
+    }
+
+    /** The delayed half of [reconnectAaKeepingDisplay]: starts the probe for [generation]. */
+    private fun startReconnectProbe(generation: Int, attempt: Int) {
+        if (released || generation != reconnectGeneration) return
+        val surface = display.currentAaSurface()
+        if (surface == null) {
+            // Nothing on screen to decode into yet; the normal open path is the right one. Its
+            // onEstablished confirms any pending split shape.
+            openAndroidAuto()
+            return
+        }
+        val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
+        display.updateAaVideo(
+            config.resolution.width,
+            config.resolution.height,
+            config.widthMargin,
+            config.heightMargin,
+        )
+        val probe = dev.caraalink.aa.AaSessionProbe(context)
+        probe.onEstablished = {
+            AndroidAutoServer.cancelNeedsTap(context)
+            if (generation == reconnectGeneration) {
+                dev.caraalink.aa.AaSplitTarget.confirmApplied(config.resolution)
             }
-            val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
-            display.updateAaVideo(
-                config.resolution.width,
-                config.resolution.height,
-                config.widthMargin,
-                config.heightMargin,
-            )
-            val probe = dev.caraalink.aa.AaSessionProbe(context)
-            probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
-            probe.onGaveUp = {
-                main.post {
-                    if (released) return@post
-                    // Retry quietly. The full "not responding" page would dismiss the presentation
-                    // and take the web pane with it, which looks exactly like a hang.
-                    if (attempt < 4) {
-                        logger.log("AA reconnect attempt $attempt gave up -- retrying")
-                        main.postDelayed({ reconnectAaKeepingDisplay(attempt + 1) }, 2_500)
-                    } else {
-                        logger.log("AA reconnect gave up after $attempt attempts")
-                        onAaNotResponding()
-                    }
+        }
+        probe.onGaveUp = {
+            main.post {
+                if (released || generation != reconnectGeneration) return@post
+                // Retry quietly. The full "not responding" page would dismiss the presentation
+                // and take the web pane with it, which looks exactly like a hang.
+                if (attempt < 4) {
+                    logger.log("AA reconnect attempt $attempt gave up -- retrying")
+                    main.postDelayed({
+                        if (!released && generation == reconnectGeneration) {
+                            reconnectAaKeepingDisplay(attempt + 1)
+                        }
+                    }, 2_500)
+                } else {
+                    logger.log("AA reconnect gave up after $attempt attempts")
+                    // Forget the pending shape so the next settle can trigger a fresh reconnect
+                    // instead of being told this size is already in effect.
+                    dev.caraalink.aa.AaSplitTarget.abandonPending()
+                    onAaNotResponding()
                 }
             }
-            probe.start()
-            // The decoder is created on the first frame rather than here. A probe attempt that then
-            // fails would otherwise leave a codec holding the surface, and the next attempt's
-            // configure() threw IllegalArgumentException straight into the main thread.
-            attachFirstFrameDecoder(probe, surface, config.resolution.width, config.resolution.height)
-            aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
-            logger.log(
-                "AA reconnected in place at ${config.resolution.width}x${config.resolution.height} " +
-                    "(attempt $attempt)",
-            )
-        }, 2_600)
+        }
+        probe.start()
+        // The decoder is created on the first frame rather than here. A probe attempt that then
+        // fails would otherwise leave a codec holding the surface, and the next attempt's
+        // configure() threw IllegalArgumentException straight into the main thread.
+        attachFirstFrameDecoder(probe, surface, config.resolution.width, config.resolution.height)
+        aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
+        logger.log(
+            "AA reconnect probe started at ${config.resolution.width}x${config.resolution.height} " +
+                "(attempt $attempt)",
+        )
     }
 
     /**
@@ -480,6 +526,8 @@ class CarSession(
                     aaPaneHidden = false
                     logger.log("split closed -- reconnecting AA at full panel")
                     reconnectAaKeepingDisplay()
+                } else {
+                    logger.log("split closed -- ignored (no active split target)")
                 }
             } else if (!visible) {
                 // The web page took the whole panel ("web full screen"), which leaves AA a single
@@ -493,12 +541,31 @@ class CarSession(
             } else {
                 aaPaneHidden = false
                 val desired = dev.caraalink.aa.AaServiceDiscovery.resolutionForPane(context, width, height)
+                val appliedBefore = dev.caraalink.aa.AaSplitTarget.pendingResolution()
+                    ?: dev.caraalink.aa.AaSplitTarget.appliedResolution()
+                val aspectBefore = if (dev.caraalink.aa.AaSplitTarget.pendingResolution() != null) {
+                    dev.caraalink.aa.AaSplitTarget.pendingAspect()
+                } else {
+                    dev.caraalink.aa.AaSplitTarget.appliedAspect()
+                }
+                val aspectNow = width.toFloat() / height.coerceAtLeast(1)
+                val driftPct = if (aspectBefore > 0f) {
+                    kotlin.math.abs(aspectNow - aspectBefore) / aspectBefore * 100f
+                } else {
+                    0f
+                }
                 if (dev.caraalink.aa.AaSplitTarget.shouldApply(desired, width, height)) {
                     logger.log(
                         "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
                             "-- reconnecting AA (#${dev.caraalink.aa.AaSplitTarget.reconnects})",
                     )
                     reconnectAaKeepingDisplay()
+                } else {
+                    // Logged so a missing reconnect can be told apart from a skipped one.
+                    logger.log(
+                        "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
+                            "decision=skip applied=$appliedBefore drift=${String.format("%.1f", driftPct)}%",
+                    )
                 }
             }
         }
