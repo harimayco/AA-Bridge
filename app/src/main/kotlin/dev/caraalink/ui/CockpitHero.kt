@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,6 +53,7 @@ import kotlin.math.sin
  * rebuilt per draw from a handful of points, the animation only moves a dash phase and a wave
  * phase, and it freezes completely when the system animator scale is off (reduced motion).
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CockpitHero(
     tone: Color,

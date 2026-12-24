@@ -96,38 +96,38 @@ class AaCarPresentation(
      * Doing that on every drag frame would be a black screen instead of a split, so it waits for
      * the layout to settle and then reports the pane AA should be laid out for.
      */
-    private val splitSettle: Runnable = object : Runnable {
-        override fun run() {
-            val split = splitLayout ?: return
-            if (!split.webVisible) {
-                // Closing is not final: a driver often closes and reopens within a few seconds. Report
-                // it immediately and AA reconnects to the full panel and back again -- two black
-                // screens for one round trip.
-                splitSettleRetries = 0
-                main.removeCallbacks(closeSplitReport)
-                main.postDelayed(closeSplitReport, 2500)
-                return
-            }
-            val usable = split.width - dp(SplitLayout.DIVIDER_DP)
-            val height = split.height
-            if (usable <= 0 || height <= 0) {
-                // Not laid out yet (a settle scheduled from onCreate can beat the first layout).
-                // Dropping it for good was one of the ways a split never reconnected at all.
-                if (splitSettleRetries < 3) {
-                    splitSettleRetries += 1
-                    main.postDelayed(splitSettle, 400)
-                }
-                return
-            }
+    private val splitSettle: Runnable = Runnable { runSplitSettle() }
+
+    private fun runSplitSettle() {
+        val split = splitLayout ?: return
+        if (!split.webVisible) {
+            // Closing is not final: a driver often closes and reopens within a few seconds. Report
+            // it immediately and AA reconnects to the full panel and back again -- two black
+            // screens for one round trip.
             splitSettleRetries = 0
-            val aaWidth = (usable * split.fraction).toInt()
-            // Below this the pane cannot show Android Auto at all -- "web full screen" is exactly this
-            // case, fraction 0. Reporting a 1-pixel pane made the phone negotiate margins for a sliver,
-            // which killed the session and sent it into a reconnect loop. Say "hidden" instead and leave
-            // the running session alone until the pane comes back.
-            val visible = aaWidth >= dp(MIN_AA_DP)
-            dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth.coerceAtLeast(1), height, visible)
+            main.removeCallbacks(closeSplitReport)
+            main.postDelayed(closeSplitReport, 2500)
+            return
         }
+        val usable = split.width - dp(SplitLayout.DIVIDER_DP)
+        val height = split.height
+        if (usable <= 0 || height <= 0) {
+            // Not laid out yet (a settle scheduled from onCreate can beat the first layout).
+            // Dropping it for good was one of the ways a split never reconnected at all.
+            if (splitSettleRetries < 3) {
+                splitSettleRetries += 1
+                main.postDelayed(splitSettle, 400)
+            }
+            return
+        }
+        splitSettleRetries = 0
+        val aaWidth = (usable * split.fraction).toInt()
+        // Below this the pane cannot show Android Auto at all -- "web full screen" is exactly this
+        // case, fraction 0. Reporting a 1-pixel pane made the phone negotiate margins for a sliver,
+        // which killed the session and sent it into a reconnect loop. Say "hidden" instead and leave
+        // the running session alone until the pane comes back.
+        val visible = aaWidth >= dp(MIN_AA_DP)
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled?.invoke(aaWidth.coerceAtLeast(1), height, visible)
     }
 
     private val closeSplitReport = Runnable {
