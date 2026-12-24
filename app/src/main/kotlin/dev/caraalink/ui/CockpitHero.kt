@@ -31,7 +31,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSet
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,7 +90,7 @@ fun CockpitHero(
         modifier
             .fillMaxWidth()
             .height(168.dp)
-            .clearAndSet { },
+            .semantics { invisibleToUser() },
     ) {
         Canvas(Modifier.matchParentSize()) {
             drawCockpit(
@@ -284,7 +285,7 @@ private fun DrawScope.drawCar(cx: Float, cy: Float, tone: Color, headlightsOn: B
     }
     drawPath(glass, color = Dash.Background.copy(alpha = 0.55f))
     drawPath(glass, color = faint, style = thinStroke)
-    drawLine(Offset(x(0.50f), y(0.11f)), Offset(x(0.50f), y(0.40f)), color = faint, strokeWidth = 1.dp.toPx())
+    drawLine(color = faint, start = Offset(x(0.50f), y(0.11f)), end = Offset(x(0.50f), y(0.40f)), strokeWidth = 1.dp.toPx())
 
     // Mirrors.
     listOf(0.105f to 0.155f, 0.845f to 0.895f).forEach { (a, b) ->
@@ -314,9 +315,9 @@ private fun DrawScope.drawCar(cx: Float, cy: Float, tone: Color, headlightsOn: B
     )
     for (i in 0..4) {
         val fx = 0.41f + i * 0.045f
-        drawLine(Offset(x(fx), y(0.61f)), Offset(x(fx), y(0.69f)), color = faint, strokeWidth = 1.dp.toPx())
+        drawLine(color = faint, start = Offset(x(fx), y(0.61f)), end = Offset(x(fx), y(0.69f)), strokeWidth = 1.dp.toPx())
     }
-    drawLine(Offset(x(0.18f), y(0.81f)), Offset(x(0.82f), y(0.81f)), color = faint, strokeWidth = 1.dp.toPx())
+    drawLine(color = faint, start = Offset(x(0.18f), y(0.81f)), end = Offset(x(0.82f), y(0.81f)), strokeWidth = 1.dp.toPx())
 
     // Licence plate (the text itself is an overlay in the composable).
     drawRoundRect(
