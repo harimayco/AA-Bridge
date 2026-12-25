@@ -4,6 +4,7 @@ import android.app.Presentation
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.display.VirtualDisplayConfig
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -56,7 +57,7 @@ class CarDisplay(
             existing?.release()
             val dm = context.getSystemService(DisplayManager::class.java)
             carDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                val config = VirtualDisplay.VirtualDisplayConfig.Builder("CarAALink", w, h, dpi)
+                val config = VirtualDisplayConfig.Builder("CarAALink", w, h, dpi)
                     .setSurface(surface)
                     .setFlags(0)
                     .setRefreshRate(fps.toFloat())
