@@ -167,10 +167,11 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val serverRunning = rememberServerRunning()
     val connection = rememberConnection()
     val carConnected = connection.phase.isCarConnected()
-    val state = homeState(serverRunning, carConnected, connection.wireless)
+    val state = homeState(serverRunning, carConnected, connection.wireless, connection.aaNotResponding)
     val searchName = carToRetry(connection, AppSettings.wirelessCar(context))?.name
     val carName = connection.carName ?: searchName ?: stringResource(R.string.state_connected)
-    val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
+    val alert = state == HomeState.NEEDS_TAP || state == HomeState.NOT_RESPONDING ||
+        state == HomeState.NOT_FOUND || state == HomeState.WIFI_OFF
     var showLanguage by remember { mutableStateOf(false) }
 
     val dotColor: Color = when {
@@ -185,6 +186,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
         HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> 0.78f
         HomeState.CONNECTED -> 1f
         HomeState.NEEDS_TAP -> 0.84f
+        HomeState.NOT_RESPONDING -> 0.45f
         HomeState.NOT_FOUND -> 0.58f
         HomeState.WIFI_OFF -> 0.52f
     }
@@ -194,6 +196,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
         HomeState.CONNECTING, HomeState.WAITING_HOTSPOT -> "LINK"
         HomeState.CONNECTED -> "LINKED"
         HomeState.NEEDS_TAP -> "ACTION"
+        HomeState.NOT_RESPONDING -> "STUCK"
         HomeState.NOT_FOUND -> "NO CAR"
         HomeState.WIFI_OFF -> "WIFI"
     }
@@ -201,6 +204,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val title = when (state) {
         HomeState.READY -> stringResource(R.string.home_ready_title)
         HomeState.NEEDS_TAP -> stringResource(R.string.home_needs_tap_title)
+        HomeState.NOT_RESPONDING -> stringResource(R.string.car_not_responding_title)
         HomeState.CONNECTED -> carName
         HomeState.SEARCHING, HomeState.CONNECTING -> searchName ?: stringResource(R.string.nearby_your_car)
         HomeState.WAITING_HOTSPOT -> stringResource(R.string.home_hotspot_waiting_title)
@@ -214,6 +218,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val body = when (state) {
         HomeState.READY -> R.string.home_ready_body
         HomeState.NEEDS_TAP -> R.string.home_needs_tap_body
+        HomeState.NOT_RESPONDING -> R.string.home_not_responding_body
         HomeState.CONNECTED -> R.string.home_connected_body
         HomeState.SEARCHING -> R.string.home_searching_body
         HomeState.CONNECTING -> R.string.home_connecting_body
@@ -297,6 +302,10 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 MenuHint(stringResource(R.string.menu_start_server))
             }
+            if (state == HomeState.NOT_RESPONDING) {
+                Spacer(Modifier.height(14.dp))
+                MenuHint(stringResource(R.string.menu_stop_server), stringResource(R.string.menu_start_server))
+            }
             if (state == HomeState.NOT_FOUND) {
                 connection.suggestion?.let { found ->
                     Spacer(Modifier.height(14.dp))
@@ -307,7 +316,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
             Spacer(Modifier.height(22.dp))
             StatusStrip(
                 server = (if (serverRunning) stringResource(R.string.state_running) else stringResource(R.string.state_off)) to
-                    (if (serverRunning) Lamp.ON else Lamp.ALERT),
+                    (if (serverRunning && state != HomeState.NOT_RESPONDING) Lamp.ON else Lamp.ALERT),
                 link = linkValue to linkLamp,
                 car = (if (carConnected) stringResource(R.string.state_connected) else stringResource(R.string.strip_none)) to
                     (if (carConnected) Lamp.ON else Lamp.OFF),
@@ -374,7 +383,7 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             Spacer(Modifier.height(2.dp))
             ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }
-        HomeState.NEEDS_TAP -> {
+        HomeState.NEEDS_TAP, HomeState.NOT_RESPONDING -> {
             GlowButton(stringResource(R.string.open_aa), onClick = { AndroidAutoServer.openSettings(context) })
         }
         HomeState.NOT_FOUND -> {
