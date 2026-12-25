@@ -646,7 +646,7 @@ class CarSession(
             pullQueue.clear()
         }
         encoder = enc
-        display.attach(enc.inputSurface, config.encodeWidth, config.encodeHeight)
+        display.attach(enc.inputSurface, config.encodeWidth, config.encodeHeight, fps)
         // First point the car display exists; once per session, since every CONFIG_CAPTURE lands here.
         if (!autoLaunchedAa) {
             autoLaunchedAa = true

@@ -81,6 +81,11 @@ class CarAALinkApplication : Application() {
      * Apps can read their own process's logcat output without any special
      * permission -- logd scopes what a non-system UID sees to itself. The
      * explicit --pid makes that intent clear rather than relying on it.
+     *
+     * INFO lines are filtered to the tags diagnostics actually read (codecs, Chromium, audio,
+     * choreographer, crashes): everything else at INFO is framework chatter that costs a format +
+     * an enqueue per line for the whole session. WARNING and above always pass, and anything
+     * unparsable passes too -- losing a diagnostic line is worse than keeping a useless one.
      */
     private fun startSelfLogcatCapture() {
         Thread({
@@ -92,7 +97,7 @@ class CarAALinkApplication : Application() {
                 BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
                     while (true) {
                         val line = reader.readLine() ?: break
-                        logger.log(line)
+                        if (keepLogcatLine(line)) logger.log(line)
                     }
                 }
             } catch (e: Exception) {
@@ -101,7 +106,35 @@ class CarAALinkApplication : Application() {
         }, "SelfLogcatCapture").apply { isDaemon = true }.start()
     }
 
+    private fun keepLogcatLine(line: String): Boolean {
+        // threadtime: "MM-DD HH:MM:SS.mmm  PID TID P TAG: message" -- tokens are never empty here
+        // because split(' ') keeps the alignment padding as empty strings, so filter them out.
+        val parts = line.split(' ').filter { it.isNotEmpty() }
+        if (parts.size < 7) return true
+        val priority = parts[4]
+        if (priority == "W" || priority == "E" || priority == "F" || priority == "A") return true
+        val tag = parts[5].trimEnd(':')
+        return tag in INFO_TAGS || tag.startsWith("cr_")
+    }
+
     companion object {
         private const val TAG = "CarAALinkApplication"
+
+        /** Tags whose INFO lines carry diagnostic value; everything else needs WARNING+. */
+        private val INFO_TAGS = setOf(
+            "MediaCodec",
+            "MediaCodecList",
+            "MediaCodec_loop",
+            "CCodec",
+            "Codec2Client",
+            "chromium",
+            "AudioTrack",
+            "Choreographer",
+            "DisplayEventDispatcher",
+            "UsbAccessoryConnection",
+            "AaSessionProbe",
+            "AaVideoDecoder",
+            "AaAudioPlayer",
+        )
     }
 }

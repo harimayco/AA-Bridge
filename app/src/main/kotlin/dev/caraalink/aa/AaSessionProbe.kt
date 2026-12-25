@@ -562,7 +562,7 @@ class AaSessionProbe(
                 runCatching { channel.sendChannelSpecific(AaServiceDiscovery.CHANNEL_SENSOR, AaFraming.MSG_SENSOR_EVENT, batch) }
                     .onFailure { logger.log("SENSOR_EVENT send failed: $it") }
             }
-            while ((running.get() || draining) && (everEstablished || index < config.maxMessages)) {
+            sessionLoop@ while ((running.get() || draining) && (everEstablished || index < config.maxMessages)) {
                 index++
                 if (System.currentTimeMillis() - lastPingSentAt > 5_000) {
                     lastPingSentAt = System.currentTimeMillis()
@@ -725,16 +725,18 @@ class AaSessionProbe(
                         // AudioTrack-timing bug after all).
                         sendAvAck(channel, message.channelId)
                     } else if (chId == AaFraming.MSG_MEDIA_VIDEO_FOCUS_REQUEST) {
-                        // NATIVE(2) is the driver's Exit (as openauto reads it) unless the reason is PHONE_SCREEN_OFF(1). Phones
-                        // also send one at startup, so it only counts once video has arrived on this connection.
+                        // Focus is not an exit. NATIVE(2) also arrives when the phone switches to
+                        // its own UI -- most visibly during a cellular call, when AA on the phone
+                        // hands the screen to the dialer -- and stopping the whole session there
+                        // was the reported "call ends, connection gone, start over" bug. Acknowledge
+                        // the requested focus and keep the session; a real Exit is followed by a
+                        // SHUTDOWN_REQUEST with reason USER_SELECTION, handled below.
                         val fields = AaProtobuf.parse(chBody)
                         val mode = fields.firstOrNull { it.number == 2 }?.varint
                         val reason = fields.firstOrNull { it.number == 3 }?.varint
-                        logger.log("RX VIDEO_FOCUS_REQUEST mode=$mode reason=$reason")
-                        if (mode == 2L && reason != 1L && videoThisConnection) stop() else {
-                            val focus = AaProtobuf.Writer().int(1, 1).bool(2, false).build() // PROJECTED
-                            channel.sendChannelSpecific(message.channelId, AaFraming.MSG_MEDIA_VIDEO_FOCUS_NOTIFICATION, focus)
-                        }
+                        logger.log("RX VIDEO_FOCUS_REQUEST mode=$mode reason=$reason -- acking, keeping session")
+                        val focus = AaProtobuf.Writer().int(1, (mode ?: 1L).toInt().coerceIn(1, 2)).bool(2, false).build()
+                        channel.sendChannelSpecific(message.channelId, AaFraming.MSG_MEDIA_VIDEO_FOCUS_NOTIFICATION, focus)
                     } else if (chId == AaFraming.MSG_MEDIA_MICROPHONE_REQUEST &&
                         message.channelId == AaServiceDiscovery.CHANNEL_MEDIA_SOURCE_MICROPHONE
                     ) {
@@ -811,11 +813,22 @@ class AaSessionProbe(
                         // looked identical to a dropped link to run()'s
                         // auto-reconnect loop, which just reconnected right back
                         // (the actual reason "AA's exit button doesn't work").
-                        // Acknowledge, then stop for real instead of reconnecting.
+                        //
+                        // Only USER_SELECTION (1) is a final exit. Any other reason
+                        // (a phone call taking the screen, a transient gearhead
+                        // teardown) is acked the same way, but the attempt ends
+                        // here and run()'s established-session loop reconnects --
+                        // treating those as permanent exits was the reported
+                        // "call ends, connection gone, start over" bug.
                         val reason = AaProtobuf.parse(body).firstOrNull { it.number == 1 }?.varint
-                        logger.log("RX SHUTDOWN_REQUEST reason=$reason -- acking and ending session (no auto-reconnect)")
                         channel.sendControlEncrypted(AaFraming.MSG_SHUTDOWN_RESPONSE, ByteArray(0))
-                        running.set(false)
+                        if (reason == 1L) {
+                            logger.log("RX SHUTDOWN_REQUEST reason=$reason -- user exit, ending session (no auto-reconnect)")
+                            running.set(false)
+                        } else {
+                            logger.log("RX SHUTDOWN_REQUEST reason=$reason -- not a user exit, acking and reconnecting")
+                            break@sessionLoop
+                        }
                     }
                     AaFraming.MSG_SHUTDOWN_RESPONSE -> {
                         logger.log("RX SHUTDOWN_RESPONSE -- phone closed the session cleanly")
