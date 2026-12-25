@@ -45,7 +45,8 @@ class CarDisplay(
      * CarbitLink config) instead of the phone's default 60 Hz: Android Auto only sends 30 fps, so a
      * 60 Hz display made SurfaceFlinger composite -- and the encoder ingest -- twice as many frames
      * as ever changed, which is pure wasted work on a phone that is also decoding AA. Confirmed in
-     * logs: mirror encoded counts reached 60 fps while AA delivered 30.
+     * logs: mirror encoded counts reached 60 fps while AA delivered 30. The refresh-rate builder
+     * API is Android 14+; older versions keep the default rate.
      */
     fun attach(surface: Surface, w: Int, h: Int, fps: Int = 30) = main.post {
         val dpi = (minOf(w, h) / 720f * 213).toInt().coerceIn(120, 320)
@@ -56,11 +57,11 @@ class CarDisplay(
         } else {
             existing?.release()
             val dm = context.getSystemService(DisplayManager::class.java)
-            carDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            carDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val config = VirtualDisplayConfig.Builder("CarAALink", w, h, dpi)
                     .setSurface(surface)
                     .setFlags(0)
-                    .setRefreshRate(fps.toFloat())
+                    .setRequestedRefreshRate(fps.toFloat())
                     .build()
                 dm.createVirtualDisplay(config)
             } else {
