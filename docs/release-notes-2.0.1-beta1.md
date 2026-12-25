@@ -1,4 +1,4 @@
-# AA Bridge 2.0.0-beta9
+# AA Bridge 2.0.1-beta1
 
 The 2.0 line: the split panel becomes a place to watch things, the phone UI is rebuilt, and the
 reconnect-after-resize path no longer loses its settles. Everything from 1.6.0 is included.
