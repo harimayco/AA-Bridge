@@ -27,6 +27,8 @@ class CarDisplay(
     private val main = Handler(Looper.getMainLooper())
     private val logger = DiagnosticLogger(context, "car-display")
     private var carDisplay: VirtualDisplay? = null
+    /** Refresh rate the current virtual display was created with, so a later fps change recreates it. */
+    private var displayRefreshRate = 0
     private var presentation: Presentation? = null
     @Volatile var mode = Mode.STATUS
         private set
@@ -35,17 +37,41 @@ class CarDisplay(
         private set
     private var touchDownAt = 0L
 
-    /** Point the car display at a (new) encoder surface of [w]x[h]. */
-    fun attach(surface: Surface, w: Int, h: Int) = main.post {
+    /**
+     * Point the car display at a (new) encoder surface of [w]x[h].
+     *
+     * The virtual display is created at the encoder's own frame rate (30 Hz for the usual
+     * CarbitLink config) instead of the phone's default 60 Hz: Android Auto only sends 30 fps, so a
+     * 60 Hz display made SurfaceFlinger composite -- and the encoder ingest -- twice as many frames
+     * as ever changed, which is pure wasted work on a phone that is also decoding AA. Confirmed in
+     * logs: mirror encoded counts reached 60 fps while AA delivered 30.
+     */
+    fun attach(surface: Surface, w: Int, h: Int, fps: Int = 30) = main.post {
         val dpi = (minOf(w, h) / 720f * 213).toInt().coerceIn(120, 320)
         val existing = carDisplay
-        if (existing == null) {
-            val dm = context.getSystemService(DisplayManager::class.java)
-            carDisplay = dm.createVirtualDisplay("CarAALink", w, h, dpi, surface, 0)
-            if (carDisplay == null) logger.log("createVirtualDisplay returned null -- the car gets no picture")
-        } else {
+        if (existing != null && displayRefreshRate == fps) {
             existing.resize(w, h, dpi)
             existing.surface = surface
+        } else {
+            existing?.release()
+            val dm = context.getSystemService(DisplayManager::class.java)
+            carDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val config = VirtualDisplay.VirtualDisplayConfig.Builder("CarAALink", w, h, dpi)
+                    .setSurface(surface)
+                    .setFlags(0)
+                    .setRefreshRate(fps.toFloat())
+                    .build()
+                dm.createVirtualDisplay(config)
+            } else {
+                @Suppress("DEPRECATION")
+                dm.createVirtualDisplay("CarAALink", w, h, dpi, surface, 0)
+            }
+            displayRefreshRate = fps
+            if (carDisplay == null) {
+                logger.log("createVirtualDisplay returned null -- the car gets no picture")
+            } else {
+                logger.log("virtual display ${w}x$h refresh=${fps}Hz")
+            }
         }
         showCurrent()
     }
@@ -188,5 +214,6 @@ class CarDisplay(
         presentation = null
         carDisplay?.release()
         carDisplay = null
+        displayRefreshRate = 0
     }
 }
