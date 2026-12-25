@@ -44,8 +44,8 @@ fun gitSha(): String = runCatching {
  * Version stamped into BuildConfig and into the release tag, so both come from one place.
  * `-PversionCode=…` / `-PversionName=…` let CI stamp a release without editing this file.
  */
-val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 44
-val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "2.0.1-beta1"
+val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 45
+val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "2.0.1"
 
 /**
  * Where the in-app update check looks for releases.
