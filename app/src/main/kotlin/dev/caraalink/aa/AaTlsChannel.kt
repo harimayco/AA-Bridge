@@ -87,29 +87,25 @@ class AaTlsChannel(
         output.flush()
     }
 
+    private class Partial(val messageType: Int) {
+        val acc = ByteArrayOutputStream()
+        var frames = 0
+    }
+
+    /** Unfinished messages by channel: the phone interleaves other channels' frames into a multi-frame message. */
+    private val partials = HashMap<Int, Partial>()
+
     /** Reads frames until one full message has been assembled and decrypted. */
     fun receiveMessage(): Message {
-        var channelId = -1
-        var messageType = AaFraming.MESSAGE_SPECIFIC
-        var expectedTotal = -1
-        var frames = 0
-        val acc = ByteArrayOutputStream()
-
         while (true) {
             val frame = readFrame()
-            frames++
-            if (channelId < 0) {
-                channelId = frame.channelId
-                messageType = frame.messageType
-            }
-            if (frame.isFirst) expectedTotal = frame.totalSize
 
+            // Decrypt every frame in arrival order: all channels share one TLS stream.
             val plain = if (frame.encryption == AaFraming.ENCRYPTION_ENCRYPTED) {
                 unwrap(frame.payload)
             } else {
                 frame.payload
             }
-            acc.write(plain)
 
             // DiagnosticLogger.log() does a synchronous file open+append per
             // call. Video (and once active, mic) frames arrive dozens of
@@ -129,16 +125,33 @@ class AaTlsChannel(
                 )
             }
 
+            val partial = if (frame.isFirst) {
+                Partial(frame.messageType).also { partials[frame.channelId] = it }
+            } else {
+                partials[frame.channelId]
+            }
+            if (partial == null) {
+                // aasdk's MessageInStream rejects these too: their head is mid-payload, not a message id.
+                logger.log(
+                    "RX dropped ${AaFraming.frameTypeName(frame.frameType)} frame " +
+                        "on ${AaFraming.channelName(frame.channelId)} with no FIRST",
+                )
+                continue
+            }
+            partial.acc.write(plain)
+            partial.frames++
+
             // A message ends at its LAST frame. Do NOT compare accumulated
             // plaintext length against totalSize on encrypted frames: totalSize
             // counts ciphertext, so the plaintext is always shorter (TLS
             // overhead) and the loop would block forever waiting for bytes that
             // already arrived.
-            if (frame.isLast) break
-            if (frames > 512) error("message did not terminate after $frames frames")
+            if (frame.isLast) {
+                partials.remove(frame.channelId)
+                return Message(frame.channelId, partial.messageType, partial.acc.toByteArray(), partial.frames)
+            }
+            if (partial.frames > 512) error("message did not terminate after ${partial.frames} frames")
         }
-
-        return Message(channelId, messageType, acc.toByteArray(), frames)
     }
 
     /**

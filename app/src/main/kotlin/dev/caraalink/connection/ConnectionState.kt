@@ -39,6 +39,8 @@ data class ConnectionSnapshot(
     val suggestion: NearbyDevice? = null,
     /** The car the wireless search is for; kept after NOT_FOUND or FAILED so Try again retries it. */
     val target: RememberedCar? = null,
+    /** Android Auto's server takes connections but never answers until it is stopped and started. */
+    val aaNotResponding: Boolean = false,
     /**
      * Our own address on the hotspot, e.g. `192.168.43.1`. Shown while waiting, because a head
      * unit that has to be pointed at an address by hand needs to know which one.

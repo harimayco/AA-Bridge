@@ -6,7 +6,7 @@
     <string name="car_waiting_body">Buka Android Auto, ketuk ⋮, lalu Start head unit server.</string>
     <string name="car_starting">Memulai Android Auto…</string>
     <string name="car_not_responding_title">Android Auto tidak merespons</string>
-    <string name="car_not_responding_body">Di HP, buka Android Auto, ketuk ⋮, Stop head unit server, lalu Start head unit server.</string>
+    <string name="car_not_responding_body">Di HP, buka AA Bridge lalu ketuk Buka Android Auto.</string>
     <string name="car_closed_title">Android Auto ditutup</string>
     <string name="car_open_aa">Buka Android Auto</string>
     <string name="notif_needs_tap_title">Android Auto perlu diketuk</string>
@@ -169,4 +169,6 @@
     <!-- Cockpit home. -->
     <string name="home_other_ways">Cara lain</string>
     <string name="strip_none">—</string>
+    <string name="home_not_responding_body">Server Android Auto macet. Hentikan, lalu mulai lagi.</string>
+    <string name="ring_not_responding">Tidak merespons</string>
 </resources>
