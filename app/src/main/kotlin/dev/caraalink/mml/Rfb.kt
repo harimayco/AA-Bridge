@@ -85,9 +85,9 @@ class RfbServer(
         writeU16(video.width)
         writeU16(video.height)
         // PIXEL_FORMAT: bpp=32, depth=24, bigEndian=0, trueColour=1, max=255, shifts 16/8/0
-        output.write(byteArrayOf(32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0))
+        output.write(byteArrayOf(32, 24, 0, 1, 0, 0xff.toByte(), 0, 0xff.toByte(), 0, 0xff.toByte(), 16, 8, 0, 0, 0, 0))
         val name = desktopName.toByteArray(Charsets.UTF_8)
-        writeU32(name.size)
+        writeU32(name.size.toLong())
         output.write(name)
         output.flush()
         return minor

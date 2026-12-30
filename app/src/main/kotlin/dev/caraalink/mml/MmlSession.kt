@@ -42,9 +42,10 @@ class MmlSession(
     private var thread: Thread? = null
 
     fun start(): Boolean {
-        val connection = if (accessory != null) {
-            UsbAccessoryConnection.open(context, accessory) ?: run {
-                logger.log("openAccessory() returned null for ${accessory.manufacturer}/${accessory.model}")
+        val acc = accessory
+        val connection = if (acc != null) {
+            UsbAccessoryConnection.open(context, acc) ?: run {
+                logger.log("openAccessory() returned null for ${acc.manufacturer}/${acc.model}")
                 return false
             }
         } else null
