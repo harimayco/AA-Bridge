@@ -18,7 +18,7 @@ data class MmlCommand(val type: String, val fields: Map<String, String> = emptyM
     }
 
     companion object {
-        private val FIELD = Regex("^[A-Za-z0-9\\$_.+!*'(),=]+$")
+        private val FIELD = Regex("^[A-Za-z0-9\\\$_.+!*'(),=]+$")
         private val TYPE = Regex("^[A-Z0-9_]{1,16}$")
 
         fun parse(raw: String): MmlCommand? {
