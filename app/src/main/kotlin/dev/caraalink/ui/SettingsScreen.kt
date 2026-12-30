@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.caraalink.R
 import dev.caraalink.aa.AndroidAutoServer
+import dev.caraalink.connection.ConnectionStateHolder
+import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.settings.SettingsActivity
 import dev.caraalink.ui.theme.Dash
@@ -116,6 +118,29 @@ fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, 
                     // request waits and opens the moment it is, so this never fails silently.
                     dev.caraalink.web.WebLauncherBus.request(dev.caraalink.web.WebTarget.YOUTUBE)
                     Toast.makeText(context, context.getString(R.string.settings_open_web_toast), Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            val mmlRunning = remember(context) {
+                val snap = ConnectionStateHolder.snapshot
+                snap.carName == "MM-Link" && snap.phase.isCarConnected()
+            }
+            SectionLabel(stringResource(R.string.settings_section_mml))
+            GroupCard {
+                ActionRow(
+                    icon = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                    label = stringResource(if (mmlRunning) R.string.settings_mml_stop else R.string.settings_mml_start),
+                    supporting = stringResource(R.string.settings_mml_hint, AppSettings.mmlPort(context)),
+                ) {
+                    val svc = Intent(context, UsbLinkForegroundService::class.java)
+                    if (mmlRunning) {
+                        context.startService(svc.setAction(UsbLinkForegroundService.ACTION_STOP))
+                        Toast.makeText(context, context.getString(R.string.settings_mml_stopped), Toast.LENGTH_SHORT).show()
+                    } else {
+                        val port = AppSettings.mmlPort(context)
+                        context.startForegroundService(svc.setAction(UsbLinkForegroundService.ACTION_START_MML_TCP))
+                        Toast.makeText(context, context.getString(R.string.settings_mml_started, port), Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
 

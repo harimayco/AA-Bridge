@@ -35,6 +35,9 @@ class CarSession(
     private var config: CaptureConfig? = null
     private var lastBitRate: Int = -1
     private var encoder: CarVideoEncoder? = null
+    /** MM-Link alpha: the CarDisplay renders into this instead of the H.264 encoder. */
+    private var mmlReader: android.media.ImageReader? = null
+    private var mmlMode = false
     private var pxc: PxcChannel? = null
     private val features = CarFeatures(context)
     private val display = CarDisplay(context, onOpenAa = { openAndroidAuto() })
@@ -102,6 +105,25 @@ class CarSession(
         transport = SocketTransport(logger, channels(), ::onTransportClosed, allowLanPeers).also { it.start() }
     }
 
+    /**
+     * MM-Link alpha: no CarbitLink control channel asks for a configuration, so one is made up
+     * (1024x600 landscape, the common Display Audio size). The display is rendered into an
+     * ImageReader the RFB server pulls frames from; the AA/web/touch code above is unchanged.
+     */
+    fun startMml(width: Int, height: Int, fps: Int = 30, bitRateKbps: Int = 4000): android.media.ImageReader {
+        mmlMode = true
+        val reader = android.media.ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        mmlReader = reader
+        onCaptureConfig(
+            CaptureConfig(
+                width = width, height = height, wantFps = fps, wantEncoder = 1,
+                bitRate = bitRateKbps * 1000, orientation = 0, displayId = 0,
+                supportExtendProtocol = 0, align = 1,
+            ),
+        )
+        return reader
+    }
+
     private fun channels(): (String) -> AdbTransport.StreamHandler? {
         val pxc = PxcChannel(logger, { info -> onClientInfo(info) }, features::replyBody).also { this.pxc = it }
         val ctrl = MirrorControlChannel(logger, this, context)
@@ -148,6 +170,9 @@ class CarSession(
         android.os.Handler(android.os.Looper.getMainLooper()).post { features.stop() }
         encoder?.release()
         encoder = null
+        runCatching { mmlReader?.close() }
+        mmlReader = null
+        mmlMode = false
         display.release()
         synchronized(frameLock) { dataStream = null; pullQueue.clear() }
     }
@@ -646,6 +671,15 @@ class CarSession(
             return
         }
         lastBitRate = bitRate
+        if (mmlMode) {
+            val surface = mmlReader?.surface ?: return
+            display.attach(surface, config.width, config.height, fps)
+            if (!autoLaunchedAa) {
+                autoLaunchedAa = true
+                openAndroidAuto()
+            }
+            return
+        }
         encoder?.release()
         val enc = CarVideoEncoder(config.encodeWidth, config.encodeHeight, fps, bitRate, ::onEncodedFrame, logger::log)
         try {
@@ -681,10 +715,11 @@ class CarSession(
 
     override fun onTouch(action: Int, x: Int, y: Int) {
         val c = config ?: return
-        val enc = encoder ?: return
-        // Car coordinates are in its own screen size; the encoder may be a few pixels smaller.
-        val fx = x * enc.width.toFloat() / c.width
-        val fy = y * enc.height.toFloat() / c.height
+        val w = encoder?.width ?: c.width
+        val h = encoder?.height ?: c.height
+        // Car coordinates are in its own screen size; the encoder/output may be a few pixels smaller.
+        val fx = x * w.toFloat() / c.width
+        val fy = y * h.toFloat() / c.height
         display.touch(action, fx, fy)
     }
 

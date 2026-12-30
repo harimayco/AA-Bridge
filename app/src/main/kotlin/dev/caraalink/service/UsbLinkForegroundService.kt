@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import dev.caraalink.link.CarSession
+import dev.caraalink.mml.MmlSession
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -58,6 +59,7 @@ class UsbLinkForegroundService : Service() {
     private var sniffer: UsbSnifferDiagnostic? = null
     private var adbProbe: AdbHandshakeProbe? = null
     private var session: CarSession? = null
+    private var mmlSession: MmlSession? = null
     private var pendingAccessory: UsbAccessory? = null
     private var resumeActiveMode: ((UsbAccessory) -> Unit)? = null
     private var detachStopRunnable: Runnable? = null
@@ -162,6 +164,16 @@ class UsbLinkForegroundService : Service() {
             }
             ACTION_START_HOTSPOT -> beginHotspot()
             ACTION_START_SHARED_NETWORK -> beginSharedNetwork()
+            ACTION_START_MML_TCP -> {
+                try {
+                    startForegroundWithMic()
+                    acquireWakeLock()
+                    startMml(accessory = null, port = AppSettings.mmlPort(this))
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "MM-Link foreground start refused", e)
+                    stopSelf()
+                }
+            }
             ACTION_STOP -> {
                 Log.i(TAG, "onStartCommand: ACTION_STOP")
                 stopping = true
@@ -232,6 +244,11 @@ class UsbLinkForegroundService : Service() {
     }
 
     private fun beginSession(accessory: UsbAccessory, fresh: Boolean = false) {
+        // MM-Link (JVC Kenwood Display Audio) is a different protocol on the same USB accessory API.
+        if (accessory.manufacturer == "com.jvckenwood" && accessory.model == "mmlink") {
+            startMml(accessory, port = 0)
+            return
+        }
         // Stop a wireless session while link is still WIRELESS/HOTSPOT, so its ERROR can't stop the
         // service. It keeps Android Auto running, and the cable session attaches to it (openAndroidAuto).
         if (ConnectionStateHolder.snapshot.link != CarLink.NONE && ConnectionStateHolder.snapshot.link != CarLink.CABLE) {
@@ -279,10 +296,43 @@ class UsbLinkForegroundService : Service() {
         }
     }
 
+    /** MM-Link alpha: either the USB accessory bearer or the TCP listener, one at a time. */
+    private fun startMml(accessory: UsbAccessory?, port: Int) {
+        session?.stop()
+        session = null
+        mmlSession?.stop()
+        mmlSession = null
+        closeWireless(disconnect = true)
+        stopping = false
+        ConnectionStateHolder.update {
+            it.copy(
+                link = CarLink.CABLE, wireless = WirelessPhase.IDLE, suggestion = null,
+                phase = ConnectionPhase.ATTACHED, carName = "MM-Link", lastError = null,
+            )
+        }
+        lateinit var m: MmlSession
+        m = MmlSession(this, accessory, port) { reason ->
+            handler.post {
+                Log.i(TAG, "MM-Link ended: $reason")
+                if (mmlSession !== m) return@post
+                mmlSession = null
+                stopSelfCleanly()
+            }
+        }
+        mmlSession = m
+        if (!m.start()) {
+            ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = "MM-Link failed to start") }
+            mmlSession = null
+            stopSelfCleanly()
+        }
+    }
+
     override fun onDestroy() {
         closeWireless(disconnect = true)
         session?.stop()
         session = null
+        mmlSession?.stop()
+        mmlSession = null
         ConnectionStateHolder.removeListener(stateListener)
         detachStopRunnable?.let { handler.removeCallbacks(it) }
         detachStopRunnable = null
@@ -709,6 +759,8 @@ class UsbLinkForegroundService : Service() {
         closeWireless(disconnect = true)
         session?.stop()
         session = null
+        mmlSession?.stop()
+        mmlSession = null
         // Wireless sessions leave Android Auto running for a handover; the service ending is the last owner.
         dev.caraalink.aa.AaSessionProbe.active?.stop()
         // Searching phases end with the service; NOT_FOUND, FAILED and WIFI_OFF stay for Home.
@@ -831,5 +883,6 @@ class UsbLinkForegroundService : Service() {
         const val EXTRA_CAR_NAME = "car_name"
         const val ACTION_START_HOTSPOT = "dev.caraalink.service.action.START_HOTSPOT"
         const val ACTION_START_SHARED_NETWORK = "dev.caraalink.service.action.START_SHARED_NETWORK"
+        const val ACTION_START_MML_TCP = "dev.caraalink.service.action.START_MML_TCP"
     }
 }

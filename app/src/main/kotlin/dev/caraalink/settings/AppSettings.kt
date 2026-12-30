@@ -115,6 +115,10 @@ object AppSettings {
     fun autoReconnectUsb(context: Context): Boolean =
         prefs(context).getBoolean("auto_reconnect_usb", true)
 
+    /** MM-Link alpha TCP listener port (the reverse-engineered default is 5900). */
+    fun mmlPort(context: Context): Int =
+        prefs(context).getString("mml_port", "5900")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 5900
+
     /** Debug-only. USB role is CONFIRMED (phone = accessory) — see claude/roadmap.md. */
     fun usbRoleOverride(context: Context): UsbRoleOverride =
         when (prefs(context).getString("usb_role_override", "auto")) {

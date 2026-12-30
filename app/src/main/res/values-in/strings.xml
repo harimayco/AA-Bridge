@@ -171,4 +171,12 @@
     <string name="strip_none">—</string>
     <string name="home_not_responding_body">Server Android Auto macet. Hentikan, lalu mulai lagi.</string>
     <string name="ring_not_responding">Tidak merespons</string>
+
+    <!-- MM-Link (alpha). -->
+    <string name="settings_section_mml">MM-Link (alpha)</string>
+    <string name="settings_mml_start">Mulai listener MM-Link (TCP)</string>
+    <string name="settings_mml_stop">Hentikan listener MM-Link</string>
+    <string name="settings_mml_hint">JVC Kenwood Display Audio · port TCP %1$d · eksperimen</string>
+    <string name="settings_mml_started">MM-Link mendengarkan di TCP %1$d</string>
+    <string name="settings_mml_stopped">MM-Link dihentikan</string>
 </resources>

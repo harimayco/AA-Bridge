@@ -130,6 +130,12 @@
             android:entries="@array/usb_role_entries"
             android:entryValues="@array/usb_role_values"
             android:defaultValue="auto" />
+        <EditTextPreference
+            android:key="mml_port"
+            android:title="MM-Link port (alpha)"
+            android:summary="TCP port the MM-Link listener uses"
+            android:defaultValue="5900"
+            android:inputType="number" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Updates">

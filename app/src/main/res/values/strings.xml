@@ -175,4 +175,12 @@
     <string name="strip_none">—</string>
     <string name="home_not_responding_body">Android Auto\'s server is stuck. Stop it, then start it again.</string>
     <string name="ring_not_responding">Not responding</string>
+
+    <!-- MM-Link (alpha). -->
+    <string name="settings_section_mml">MM-Link (alpha)</string>
+    <string name="settings_mml_start">Start MM-Link listener (TCP)</string>
+    <string name="settings_mml_stop">Stop MM-Link listener</string>
+    <string name="settings_mml_hint">JVC Kenwood Display Audio · TCP port %1$d · experimental</string>
+    <string name="settings_mml_started">MM-Link listening on TCP %1$d</string>
+    <string name="settings_mml_stopped">MM-Link stopped</string>
 </resources>
