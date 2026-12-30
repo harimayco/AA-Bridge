@@ -69,7 +69,7 @@ class RfbServer(
         output.write("RFB 003.008\n".toByteArray(Charsets.US_ASCII))
         val version = String(readFully(12), Charsets.US_ASCII)
         val m = VERSION_RE.matchEntire(version.trim()) ?: throw IOException("bad client version '$version'")
-        val minor = m.groupValues[1].toInt()
+        val minor = m.groupValues[2].toInt()
         if (minor >= 7) {
             // Security types: one entry, None (1).
             output.write(byteArrayOf(1, 1))

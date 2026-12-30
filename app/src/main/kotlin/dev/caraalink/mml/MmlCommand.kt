@@ -27,6 +27,7 @@ data class MmlCommand(val type: String, val fields: Map<String, String> = emptyM
             val body = s.substring(7)
             if (body.isEmpty()) return null
             var type: String? = null
+            var sawVersion = false
             val fields = LinkedHashMap<String, String>()
             for (part in body.split(';')) {
                 val eq = part.indexOf('=')
@@ -34,7 +35,8 @@ data class MmlCommand(val type: String, val fields: Map<String, String> = emptyM
                 val k = part.substring(0, eq)
                 val v = part.substring(eq + 1)
                 if (k == "v") {
-                    if (v != "1" || fields.isNotEmpty() || type != null) return null
+                    if (v != "1" || sawVersion || fields.isNotEmpty() || type != null) return null
+                    sawVersion = true
                 } else if (k == "t") {
                     if (k in fields || type != null || !TYPE.matches(v)) return null
                     type = v
@@ -44,6 +46,7 @@ data class MmlCommand(val type: String, val fields: Map<String, String> = emptyM
                     fields[k] = v
                 }
             }
+            if (!sawVersion) return null
             return type?.let { MmlCommand(it, fields) }
         }
 
