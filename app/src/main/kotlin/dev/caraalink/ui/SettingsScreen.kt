@@ -2,6 +2,8 @@ package dev.caraalink.ui
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,9 +124,14 @@ fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, 
                 }
             }
 
-            val mmlRunning = remember(context) {
-                val snap = ConnectionStateHolder.snapshot
-                snap.carName == "MM-Link" && snap.phase.isCarConnected()
+            var mmlRunning by remember { mutableStateOf(ConnectionStateHolder.snapshot.mmLinkActive) }
+            DisposableEffect(Unit) {
+                val main = Handler(Looper.getMainLooper())
+                val listener: (dev.caraalink.connection.ConnectionSnapshot) -> Unit = { s ->
+                    main.post { mmlRunning = s.mmLinkActive }
+                }
+                ConnectionStateHolder.addListener(listener)
+                onDispose { ConnectionStateHolder.removeListener(listener) }
             }
             SectionLabel(stringResource(R.string.settings_section_mml))
             GroupCard {
@@ -134,10 +142,12 @@ fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, 
                 ) {
                     val svc = Intent(context, UsbLinkForegroundService::class.java)
                     if (mmlRunning) {
+                        AppSettings.setLinkMode(context, AppSettings.LinkMode.CARBIT)
                         context.startService(svc.setAction(UsbLinkForegroundService.ACTION_STOP))
                         Toast.makeText(context, context.getString(R.string.settings_mml_stopped), Toast.LENGTH_SHORT).show()
                     } else {
                         val port = AppSettings.mmlPort(context)
+                        AppSettings.setLinkMode(context, AppSettings.LinkMode.MMLINK)
                         context.startForegroundService(svc.setAction(UsbLinkForegroundService.ACTION_START_MML_TCP))
                         Toast.makeText(context, context.getString(R.string.settings_mml_started, port), Toast.LENGTH_SHORT).show()
                     }

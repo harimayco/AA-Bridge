@@ -52,6 +52,11 @@ data class ConnectionSnapshot(
     val hotspotPeer: String? = null,
     /** Hotspot vs shared network, so the waiting screen words its instructions correctly. */
     val waitingOn: WaitingOn = WaitingOn.NONE,
+    /** MM-Link listener/session is running (TCP or USB); the dashboard switches its mode picker on this. */
+    val mmLinkActive: Boolean = false,
+    /** `ip:port` of the TCP listener for a VNC viewer to dial; null over USB or when inactive. */
+    val mmLinkAddress: String? = null,
+    val mmLinkPort: Int = 5900,
 )
 
 /**

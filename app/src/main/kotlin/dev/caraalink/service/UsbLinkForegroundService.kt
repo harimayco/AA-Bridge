@@ -249,6 +249,7 @@ class UsbLinkForegroundService : Service() {
             startMml(accessory, port = 0)
             return
         }
+        AppSettings.setLinkMode(this, AppSettings.LinkMode.CARBIT)
         // Stop a wireless session while link is still WIRELESS/HOTSPOT, so its ERROR can't stop the
         // service. It keeps Android Auto running, and the cable session attaches to it (openAndroidAuto).
         if (ConnectionStateHolder.snapshot.link != CarLink.NONE && ConnectionStateHolder.snapshot.link != CarLink.CABLE) {
@@ -298,6 +299,7 @@ class UsbLinkForegroundService : Service() {
 
     /** MM-Link alpha: either the USB accessory bearer or the TCP listener, one at a time. */
     private fun startMml(accessory: UsbAccessory?, port: Int) {
+        AppSettings.setLinkMode(this, AppSettings.LinkMode.MMLINK)
         session?.stop()
         session = null
         mmlSession?.stop()
@@ -520,6 +522,8 @@ class UsbLinkForegroundService : Service() {
     }
 
     private fun startWirelessSession(fresh: Boolean = false, hotspot: Boolean = false) {
+        mmlSession?.stop()
+        mmlSession = null
         session?.stop()
         session = null
         lateinit var s: CarSession
@@ -768,7 +772,7 @@ class UsbLinkForegroundService : Service() {
             val active = it.wireless == WirelessPhase.SEARCHING || it.wireless == WirelessPhase.CONNECTING ||
                 it.wireless == WirelessPhase.RECONNECTING || it.wireless == WirelessPhase.WAITING_HOTSPOT
             it.copy(link = CarLink.NONE, wireless = if (active) WirelessPhase.IDLE else it.wireless,
-                waitingOn = WaitingOn.NONE)
+                waitingOn = WaitingOn.NONE, mmLinkActive = false, mmLinkAddress = null, mmLinkPort = 0)
         }
         sniffer?.stop()
         adbProbe?.stop()
@@ -819,6 +823,9 @@ class UsbLinkForegroundService : Service() {
         // Drivers see this on every drive, so plain words; the raw error stays in the logs.
         val carName = wirelessTarget?.name ?: snapshot.carName ?: ""
         val statusText = when {
+            snapshot.mmLinkActive ->
+                snapshot.mmLinkAddress?.let { getString(R.string.fgs_mml_status, it) }
+                    ?: getString(R.string.mml_listening_title)
             snapshot.link == CarLink.HOTSPOT && snapshot.phase == ConnectionPhase.STREAMING ->
                 getString(R.string.fgs_connected_wireless, carName)
             snapshot.link == CarLink.HOTSPOT -> getString(R.string.fgs_waiting_car)

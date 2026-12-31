@@ -119,6 +119,15 @@ object AppSettings {
     fun mmlPort(context: Context): Int =
         prefs(context).getString("mml_port", "5900")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 5900
 
+    /** Which car protocol the dashboard offers by default; a live session always wins over this. */
+    enum class LinkMode { CARBIT, MMLINK }
+
+    fun linkMode(context: Context): LinkMode =
+        if (prefs(context).getString("link_mode", "carbit") == "mmlink") LinkMode.MMLINK else LinkMode.CARBIT
+
+    fun setLinkMode(context: Context, mode: LinkMode) =
+        prefs(context).edit().putString("link_mode", if (mode == LinkMode.MMLINK) "mmlink" else "carbit").apply()
+
     /** Debug-only. USB role is CONFIRMED (phone = accessory) — see claude/roadmap.md. */
     fun usbRoleOverride(context: Context): UsbRoleOverride =
         when (prefs(context).getString("usb_role_override", "auto")) {
