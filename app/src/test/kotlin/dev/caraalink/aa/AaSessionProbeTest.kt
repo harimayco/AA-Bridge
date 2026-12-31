@@ -23,8 +23,8 @@ class AaSessionProbeTest {
     @Test
     fun `probe starts are paced after a stop`() {
         assertEquals(0L, AaSessionProbe.probeStartDelayMs(0L, 10_000L))
-        assertEquals(2_000L, AaSessionProbe.probeStartDelayMs(10_000L, 11_000L))
-        assertEquals(0L, AaSessionProbe.probeStartDelayMs(10_000L, 13_000L))
+        assertEquals(500L, AaSessionProbe.probeStartDelayMs(10_000L, 11_000L))
+        assertEquals(0L, AaSessionProbe.probeStartDelayMs(10_000L, 11_500L))
         assertEquals(0L, AaSessionProbe.probeStartDelayMs(10_000L, 20_000L))
     }
 

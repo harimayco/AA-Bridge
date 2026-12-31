@@ -448,6 +448,15 @@ class WebPane(
               document.addEventListener('focusout', function(){
                 try { AaBridgeHud.editable(false); } catch (x) {}
               }, true);
+              // Re-tapping the field that is STILL focused fires no new focusin -- after the
+              // keyboard's Hide button the field keeps focus, so a second tap did nothing.
+              // A click re-reports whatever is focused by then, which reopens the keyboard
+              // with its cursor position intact.
+              document.addEventListener('click', function(){
+                setTimeout(function(){
+                  try { AaBridgeHud.editable(isEditable(document.activeElement)); } catch (x) {}
+                }, 0);
+              }, true);
             })();
             """.trimIndent(),
             null,

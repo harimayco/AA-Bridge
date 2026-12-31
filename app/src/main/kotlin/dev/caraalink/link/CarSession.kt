@@ -169,6 +169,9 @@ class CarSession(
         if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop(force = true)
         pendingSplitSettle?.let { main.removeCallbacks(it) }
         pendingSplitSettle = null
+        pendingUiConfigFallback?.let { main.removeCallbacks(it) }
+        pendingUiConfigFallback = null
+        pendingUiConfigResolution = null
         aaDecoder?.stop()
         aaDecoder = null
         android.os.Handler(android.os.Looper.getMainLooper()).post { features.stop() }
@@ -202,6 +205,10 @@ class CarSession(
 
     /** The one split settle currently counting down its quiet window; a new settle replaces it. */
     private var pendingSplitSettle: Runnable? = null
+
+    /** Runtime UI-config update awaiting its ack; its timeout falls back to a reconnect. */
+    private var pendingUiConfigFallback: Runnable? = null
+    private var pendingUiConfigResolution: dev.caraalink.aa.AaServiceDiscovery.AaResolution? = null
 
     /** Current stuck-server poll interval; doubles per failed cycle (see [nextStuckPollDelayMs]). */
     private var stuckPollDelayMs = NOT_RESPONDING_RETRY_MS
@@ -314,14 +321,15 @@ class CarSession(
         reconnectStartAttempt = attempt
         aaWatchdog.removeCallbacks(aaWatchdogTick)
         dev.caraalink.aa.AaSessionProbe.active?.stop()
-        aaDecoder?.stop()
-        aaDecoder = null
-        // Gearhead holds the previous session for ~2s after it goes away; the normal open path
-        // waits 2s for exactly that reason. Starting a probe inside that window is how the phone
-        // ends up connected to nothing, with Android Auto frozen on its last frame. A newer
-        // settle supersedes this start (generation check in the runnable).
+        // The decoder deliberately survives: its last frame stays on screen through the
+        // reconnect instead of a black gap (see attachFirstFrameDecoder for the size
+        // guard on reuse). release()/onSurface(null) still stop it for real.
+        // Gearhead holds the previous session for ~2s after it goes away, so the first
+        // probe starts early (~0.8s, paced by the probe itself) and rides out the rest
+        // of the teardown with short silent retries instead of one long blind wait.
+        // A newer settle supersedes this start (generation check in the runnable).
         main.removeCallbacks(reconnectStartRunnable)
-        main.postDelayed(reconnectStartRunnable, 2_600)
+        main.postDelayed(reconnectStartRunnable, RECONNECT_START_DELAY_MS)
     }
 
     /** The delayed half of [reconnectAaKeepingDisplay]: starts the probe for [generation]. */
@@ -341,7 +349,17 @@ class CarSession(
             config.widthMargin,
             config.heightMargin,
         )
-        val probe = dev.caraalink.aa.AaSessionProbe(context)
+        // Adaptive reconnect probe: short version timeout with several silent retries, so
+        // arriving during gearhead's teardown costs ~1.6 s per try instead of a blind
+        // 2.6 s wait plus a 5 s timeout. Declared stuck only after the retries run out.
+        val probe = dev.caraalink.aa.AaSessionProbe(
+            context,
+            dev.caraalink.aa.AaSessionProbe.Config(
+                versionTimeoutMs = 1_200,
+                silentRetries = 4,
+                retryDelayMs = 400,
+            ),
+        )
         probe.onEstablished = {
             AndroidAutoServer.cancelNeedsTap(context)
             if (generation == reconnectGeneration) {
@@ -397,9 +415,18 @@ class CarSession(
         height: Int,
     ) {
         probe?.attachVideoSink { ts, nal ->
+            // A decoder retained across a reconnect keeps its last frame on screen until
+            // the new stream's first keyframe replaces it -- but only at the same size;
+            // a different negotiated resolution needs a fresh codec.
             val existing = aaDecoder
-            if (existing != null) {
-                existing.feed(ts, nal)
+            if (existing != null && (existing.width != width || existing.height != height)) {
+                logger.log("retained decoder ${existing.width}x${existing.height} != ${width}x$height -- recreating")
+                existing.stop()
+                aaDecoder = null
+            }
+            val current = aaDecoder
+            if (current != null) {
+                current.feed(ts, nal)
             } else {
                 val fresh = dev.caraalink.aa.AaVideoDecoder(width, height)
                 if (runCatching { fresh.start(surface) }.isFailure) {
@@ -631,11 +658,49 @@ class CarSession(
                     0f
                 }
                 if (dev.caraalink.aa.AaSplitTarget.shouldApply(desired, width, height)) {
-                    logger.log(
-                        "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
-                            "-- reconnecting AA (#${dev.caraalink.aa.AaSplitTarget.reconnects})",
-                    )
-                    reconnectAaKeepingDisplay()
+                    val probe = dev.caraalink.aa.AaSessionProbe.active
+                    val margins = dev.caraalink.aa.AaServiceDiscovery.marginsForPane(context, desired, width, height)
+                    val marginsChanged = probe != null &&
+                        (margins.first != probe.currentWidthMargin || margins.second != probe.currentHeightMargin)
+                    if (probe != null &&
+                        probe.negotiatedResolution == desired && marginsChanged &&
+                        probe.updateUiConfig(margins.first, margins.second)
+                    ) {
+                        // Same encoded size, new content rect: ask the phone to re-lay-out
+                        // in place. No ack within UI_CONFIG_ACK_TIMEOUT_MS and the queued
+                        // fallback below reconnects exactly as before.
+                        pendingUiConfigResolution = desired
+                        probe.onUiConfigAck = {
+                            main.post {
+                                pendingUiConfigFallback?.let { main.removeCallbacks(it) }
+                                pendingUiConfigFallback = null
+                                pendingUiConfigResolution?.let { dev.caraalink.aa.AaSplitTarget.confirmApplied(it) }
+                                pendingUiConfigResolution = null
+                                logger.log("UPDATE_UI_CONFIG acknowledged -- resize applied without reconnect")
+                            }
+                        }
+                        pendingUiConfigFallback?.let { main.removeCallbacks(it) }
+                        val fallback = Runnable {
+                            pendingUiConfigFallback = null
+                            pendingUiConfigResolution = null
+                            if (!released) {
+                                logger.log("split settled ${width}x$height -> UPDATE_UI_CONFIG unacknowledged -- reconnecting AA")
+                                reconnectAaKeepingDisplay()
+                            }
+                        }
+                        pendingUiConfigFallback = fallback
+                        main.postDelayed(fallback, UI_CONFIG_ACK_TIMEOUT_MS)
+                        logger.log(
+                            "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
+                                "margins=${margins.first}x${margins.second} -- UPDATE_UI_CONFIG sent",
+                        )
+                    } else {
+                        logger.log(
+                            "split settled ${width}x$height -> ${desired.width}x${desired.height} " +
+                                "-- reconnecting AA (#${dev.caraalink.aa.AaSplitTarget.reconnects})",
+                        )
+                        reconnectAaKeepingDisplay()
+                    }
                 } else {
                     // Logged so a missing reconnect can be told apart from a skipped one.
                     logger.log(
@@ -914,6 +979,8 @@ class CarSession(
         private const val NOT_RESPONDING_RETRY_MS = 5_000L
         private const val STUCK_POLL_MAX_MS = 60_000L
         private const val SPLIT_SETTLE_DEBOUNCE_MS = 900L
+        private const val RECONNECT_START_DELAY_MS = 800L
+        private const val UI_CONFIG_ACK_TIMEOUT_MS = 1_500L
 
         /** Next stuck-server poll interval: double each time, capped. Pure, so it is testable. */
         internal fun nextStuckPollDelayMs(currentMs: Long): Long =

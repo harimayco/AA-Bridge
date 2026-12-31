@@ -2,8 +2,6 @@ package dev.caraalink.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -30,7 +27,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.caraalink.R
 import dev.caraalink.aa.AndroidAutoServer
-import dev.caraalink.connection.ConnectionStateHolder
-import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.settings.SettingsActivity
 import dev.caraalink.ui.theme.Dash
@@ -112,46 +106,6 @@ fun SettingsScreen(onBack: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, 
                     label = stringResource(R.string.open_aa),
                     supporting = stringResource(R.string.open_aa_hint),
                 ) { AndroidAutoServer.openSettings(context) }
-                ActionRow(
-                    icon = rememberVectorPainter(Icons.Rounded.PlayArrow),
-                    label = stringResource(R.string.settings_open_web),
-                    supporting = stringResource(R.string.settings_open_web_hint),
-                ) {
-                    // Reaches the live session in this process. If the car is not connected yet the
-                    // request waits and opens the moment it is, so this never fails silently.
-                    dev.caraalink.web.WebLauncherBus.request(dev.caraalink.web.WebTarget.YOUTUBE)
-                    Toast.makeText(context, context.getString(R.string.settings_open_web_toast), Toast.LENGTH_SHORT).show()
-                }
-            }
-
-            var mmlRunning by remember { mutableStateOf(ConnectionStateHolder.snapshot.mmLinkActive) }
-            DisposableEffect(Unit) {
-                val main = Handler(Looper.getMainLooper())
-                val listener: (dev.caraalink.connection.ConnectionSnapshot) -> Unit = { s ->
-                    main.post { mmlRunning = s.mmLinkActive }
-                }
-                ConnectionStateHolder.addListener(listener)
-                onDispose { ConnectionStateHolder.removeListener(listener) }
-            }
-            SectionLabel(stringResource(R.string.settings_section_mml))
-            GroupCard {
-                ActionRow(
-                    icon = rememberVectorPainter(Icons.Rounded.PlayArrow),
-                    label = stringResource(if (mmlRunning) R.string.settings_mml_stop else R.string.settings_mml_start),
-                    supporting = stringResource(R.string.settings_mml_hint, AppSettings.mmlPort(context)),
-                ) {
-                    val svc = Intent(context, UsbLinkForegroundService::class.java)
-                    if (mmlRunning) {
-                        AppSettings.setLinkMode(context, AppSettings.LinkMode.CARBIT)
-                        context.startService(svc.setAction(UsbLinkForegroundService.ACTION_STOP))
-                        Toast.makeText(context, context.getString(R.string.settings_mml_stopped), Toast.LENGTH_SHORT).show()
-                    } else {
-                        val port = AppSettings.mmlPort(context)
-                        AppSettings.setLinkMode(context, AppSettings.LinkMode.MMLINK)
-                        context.startForegroundService(svc.setAction(UsbLinkForegroundService.ACTION_START_MML_TCP))
-                        Toast.makeText(context, context.getString(R.string.settings_mml_started, port), Toast.LENGTH_SHORT).show()
-                    }
-                }
             }
 
             SectionLabel(stringResource(R.string.settings_section_accounts))

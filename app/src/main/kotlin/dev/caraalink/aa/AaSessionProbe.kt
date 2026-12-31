@@ -61,6 +61,13 @@ class AaSessionProbe(
         // The server can refuse connections for ~20s after Start, so retry well past that.
         val maxAttempts: Int = 8,
         val retryDelayMs: Long = 2_000,
+        /**
+         * Extra silent (version-timeout) attempts before declaring the server stuck.
+         * 0 on a cold start: one silent attempt already means wedged. A reconnect probe
+         * sets this higher -- arriving while gearhead is still tearing the old session
+         * down looks exactly like silence, and retrying beats declaring NOT_RESPONDING.
+         */
+        val silentRetries: Int = 0,
         /** True only for the on-phone Car Preview session -- see AaServiceDiscovery.configFromSettings(). */
         val preview: Boolean = false,
     )
@@ -79,7 +86,7 @@ class AaSessionProbe(
             private set
 
         /** Minimum gap between one probe's socket closing and the next probe connecting. */
-        internal const val PROBE_START_GAP_MS = 3_000L
+        internal const val PROBE_START_GAP_MS = 1_500L
 
         /** A stop landing sooner than this after start waits out the handshake instead of aborting it. */
         internal const val HANDSHAKE_GRACE_MS = 2_000L
@@ -103,6 +110,26 @@ class AaSessionProbe(
     /** Called once, when the server first answers the version request. */
     @Volatile
     var onAnswered: (() -> Unit)? = null
+    /** Called when the phone acknowledges an UpdateUiConfigRequest (0x800A). */
+    @Volatile
+    var onUiConfigAck: (() -> Unit)? = null
+    /** Resolution negotiated at service discovery on this connection; null until then. */
+    @Volatile
+    var negotiatedResolution: AaServiceDiscovery.AaResolution? = null
+        private set
+    /** Margins currently negotiated/applied, as totals (legacy width_margin/height_margin). */
+    @Volatile
+    var currentWidthMargin = 0
+        private set
+    @Volatile
+    var currentHeightMargin = 0
+        private set
+    @Volatile
+    var uiConfigGeneration = 0
+        private set
+    @Volatile
+    var uiConfigAckGeneration = 0
+        private set
     private var answered = false
     private var serverSilent = false
     @Volatile private var startedAtMs = 0L
@@ -304,6 +331,38 @@ class AaSessionProbe(
      * the AA protos and not from a confirmed exchange. A wrong field is ignored by AA rather than
      * fatal, so the worst case is "the wheel still does nothing"; the log line says whether we sent.
      */
+    /**
+     * Runtime resize within the negotiated resolution: asks the phone to re-lay its UI
+     * into a new content rect (margins) on the video channel (UpdateUiConfigRequest,
+     * 0x8009). Returns false when there is no live channel to send on. The caller owns
+     * the fallback: if [uiConfigAckGeneration] does not advance past the returned
+     * generation promptly ([onUiConfigAck] fires on the phone's 0x800A reply), it
+     * reconnects instead. This is the default settle path whenever the negotiated
+     * resolution is unchanged; there is no setting for it.
+     */
+    fun updateUiConfig(widthMargin: Int, heightMargin: Int): Boolean {
+        val ch = activeChannel ?: return false
+        if (!isConnectionActive) return false
+        val generation = ++uiConfigGeneration
+        val payload = AaProtobuf.Writer()
+            .message(1, AaServiceDiscovery.additionalVideoConfig(widthMargin, heightMargin))
+            .build()
+        return runCatching {
+            ch.sendChannelSpecific(
+                AaServiceDiscovery.CHANNEL_MEDIA_SINK_VIDEO,
+                AaFraming.MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST,
+                payload,
+            )
+            currentWidthMargin = widthMargin
+            currentHeightMargin = heightMargin
+            logger.log("TX UPDATE_UI_CONFIG_REQUEST margins=${widthMargin}x$heightMargin (gen=$generation)")
+            true
+        }.getOrElse {
+            logger.log("UPDATE_UI_CONFIG_REQUEST send failed: $it")
+            false
+        }
+    }
+
     fun sendKey(keycode: Int) {
         val channel = activeChannel ?: return
         runCatching {
@@ -468,6 +527,7 @@ class AaSessionProbe(
             }
             while (running.get() && (everEstablished || attempt < config.maxAttempts)) {
                 attempt++
+                serverSilent = false
                 logger.log(
                     if (everEstablished) "--- reconnecting (auto-reconnect, session was live before)"
                     else "--- attempt $attempt/${config.maxAttempts}",
@@ -475,9 +535,15 @@ class AaSessionProbe(
                 attemptOnce()
                 if (!running.get()) return
                 if (serverSilent && !everEstablished) {
-                    // It stays silent until the driver restarts it, so say so now instead of retrying.
-                    logger.log("no VERSION_RESPONSE in ${config.versionTimeoutMs}ms -- server stuck until restarted")
-                    break
+                    if (attempt > config.silentRetries) {
+                        // It stays silent until the driver restarts it, so say so now instead of retrying.
+                        logger.log("no VERSION_RESPONSE in ${config.versionTimeoutMs}ms -- server stuck until restarted")
+                        break
+                    }
+                    logger.log(
+                        "no VERSION_RESPONSE in ${config.versionTimeoutMs}ms (attempt $attempt) -- " +
+                            "server may still be tearing down, retrying",
+                    )
                 }
                 if (everEstablished) attempt = 0
                 // stop() interrupts this worker thread -- if that lands
@@ -762,6 +828,13 @@ class AaSessionProbe(
                             mediaExecutor.execute { videoSink?.invoke(0L, chBody) }
                         }
                         sendAvAck(channel, message.channelId)
+                    } else if (chId == AaFraming.MSG_MEDIA_UPDATE_UI_CONFIG_RESPONSE &&
+                        message.channelId == AaServiceDiscovery.CHANNEL_MEDIA_SINK_VIDEO
+                    ) {
+                        uiConfigAckGeneration = uiConfigGeneration
+                        logger.log("RX UPDATE_UI_CONFIG_RESPONSE ack gen=$uiConfigAckGeneration")
+                        runCatching { onUiConfigAck?.invoke() }
+                        sendAvAck(channel, message.channelId)
                     } else if (message.channelId == AaServiceDiscovery.CHANNEL_MEDIA_SINK_MEDIA_AUDIO &&
                         (chId == AaFraming.MSG_MEDIA_CODEC_CONFIG || chId == AaFraming.MSG_MEDIA_DATA)
                     ) {
@@ -872,6 +945,9 @@ class AaSessionProbe(
                         runCatching { onEstablished?.invoke() }
                         val discoveryConfig = AaServiceDiscovery.configFromSettings(context, preview = config.preview)
                         phoneMediaAudio = discoveryConfig.phoneMediaAudio
+                        negotiatedResolution = discoveryConfig.resolution
+                        currentWidthMargin = discoveryConfig.widthMargin
+                        currentHeightMargin = discoveryConfig.heightMargin
                         val response = AaServiceDiscovery.build(discoveryConfig)
                         logger.log("TX SERVICE_DISCOVERY_RESPONSE ${response.size}B (${AaServiceDiscovery.describe(discoveryConfig)})")
                         logger.logBytes("TXBODY", response, response.size)

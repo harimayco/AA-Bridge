@@ -84,9 +84,6 @@
     <string name="settings_section_advanced">Lanjutan</string>
     <string name="settings_send_logs_hint">Bagikan log ke dukungan</string>
     <string name="settings_web_login_hint">Masuk di HP</string>
-    <string name="settings_open_web">Buka panel web di mobil</string>
-    <string name="settings_open_web_hint">Membuka panel di layar mobil. Sambungkan dulu kalau belum.</string>
-    <string name="settings_open_web_toast">Membuka di mobil. Sambungkan dulu kalau belum.</string>
 
     <string name="web_login">Login YouTube</string>
     <string name="web_login_screen">Login situs</string>
@@ -173,12 +170,7 @@
     <string name="ring_not_responding">Tidak merespons</string>
 
     <!-- MM-Link (alpha). -->
-    <string name="settings_section_mml">MM-Link (alpha)</string>
     <string name="settings_mml_start">Mulai listener MM-Link (TCP)</string>
-    <string name="settings_mml_stop">Hentikan listener MM-Link</string>
-    <string name="settings_mml_hint">JVC Kenwood Display Audio · port TCP %1$d · eksperimen</string>
-    <string name="settings_mml_started">MM-Link mendengarkan di TCP %1$d</string>
-    <string name="settings_mml_stopped">MM-Link dihentikan</string>
     <string name="fgs_mml_status">MM-Link · %1$s</string>
 
     <!-- Dashboard link-mode picker. -->

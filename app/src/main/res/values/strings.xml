@@ -86,9 +86,6 @@
     <string name="web_login_import_failed">No cookies could be read. Make sure it is valid JSON.</string>
     <string name="web_login_done">Done</string>
     <string name="settings_web_login_hint">Sign in on the phone</string>
-    <string name="settings_open_web">Open the web panel on the car</string>
-    <string name="settings_open_web_hint">Opens the panel on the car screen. Connect first if you are not connected.</string>
-    <string name="settings_open_web_toast">Opening on the car. Connect first if you are not connected.</string>
     <string name="help_blank_q">The car screen shows nothing</string>
     <string name="help_blank_a">Check the USB cable, then make sure Android Auto\'s server is running: open Android Auto, tap ⋮, Start head unit server.</string>
     <string name="help_tap_q">Android Auto needs a tap</string>
@@ -177,12 +174,7 @@
     <string name="ring_not_responding">Not responding</string>
 
     <!-- MM-Link (alpha). -->
-    <string name="settings_section_mml">MM-Link (alpha)</string>
     <string name="settings_mml_start">Start MM-Link listener (TCP)</string>
-    <string name="settings_mml_stop">Stop MM-Link listener</string>
-    <string name="settings_mml_hint">JVC Kenwood Display Audio · TCP port %1$d · experimental</string>
-    <string name="settings_mml_started">MM-Link listening on TCP %1$d</string>
-    <string name="settings_mml_stopped">MM-Link stopped</string>
     <string name="fgs_mml_status">MM-Link · %1$s</string>
 
     <!-- Dashboard link-mode picker. -->
