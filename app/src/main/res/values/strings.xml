@@ -86,9 +86,6 @@
     <string name="web_login_import_failed">No cookies could be read. Make sure it is valid JSON.</string>
     <string name="web_login_done">Done</string>
     <string name="settings_web_login_hint">Sign in on the phone</string>
-    <string name="settings_open_web">Open the web panel on the car</string>
-    <string name="settings_open_web_hint">Opens the panel on the car screen. Connect first if you are not connected.</string>
-    <string name="settings_open_web_toast">Opening on the car. Connect first if you are not connected.</string>
     <string name="help_blank_q">The car screen shows nothing</string>
     <string name="help_blank_a">Check the USB cable, then make sure Android Auto\'s server is running: open Android Auto, tap ⋮, Start head unit server.</string>
     <string name="help_tap_q">Android Auto needs a tap</string>
@@ -175,4 +172,29 @@
     <string name="strip_none">—</string>
     <string name="home_not_responding_body">Android Auto\'s server is stuck. Stop it, then start it again.</string>
     <string name="ring_not_responding">Not responding</string>
+
+    <!-- MM-Link (alpha). -->
+    <string name="settings_mml_start">Start MM-Link listener (TCP)</string>
+    <string name="fgs_mml_status">MM-Link · %1$s</string>
+
+    <!-- Dashboard link-mode picker. -->
+    <string name="link_mode_section">Link mode</string>
+    <string name="link_mode_carbit">Carbit / QDLink</string>
+    <string name="link_mode_mml">MM-Link</string>
+    <string name="link_mode_carbit_hint">USB cable or Wi-Fi — the usual car link</string>
+    <string name="link_mode_mml_hint">JVC Kenwood Display Audio · VNC viewer</string>
+    <string name="mml_listening_title">MM-Link listening</string>
+    <string name="mml_open_viewer_hint">Open a VNC viewer and connect to this address</string>
+    <string name="mml_waiting_viewer">Waiting for a viewer…</string>
+    <string name="mml_viewer_connected">Viewer connected</string>
+    <string name="mml_address_copied">Address copied</string>
+    <string name="mml_copy_hint">Tap to copy</string>
+    <string name="mml_via_usb">Linked over USB to the head unit</string>
+    <string name="mml_not_running_hint">Port %1$d · tap to start the listener</string>
+    <string name="strip_mml_short">MM-Link</string>
+
+    <!-- Car keyboard header. -->
+    <string name="keyboard_hide">Hide keyboard</string>
+    <string name="keyboard_full_width">Full width</string>
+    <string name="keyboard_in_panel">In panel</string>
 </resources>

@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * SPS/PPS + IDR NALs (AA's first frame) initializes the decoder without
  * needing CSD buffers, same as any Annex-B keyframe.
  */
-class AaVideoDecoder(private val width: Int, private val height: Int) {
+class AaVideoDecoder(val width: Int, val height: Int) {
 
     private var codec: MediaCodec? = null
     private var thread: HandlerThread? = null

@@ -20,6 +20,10 @@ import android.widget.TextView
 class CarKeyboard(
     context: Context,
     private val onKey: (code: Int, metaState: Int) -> Unit,
+    /** Where the keys sit now; the header button offers the other placement. */
+    fullWidth: Boolean,
+    private val onClose: () -> Unit,
+    private val onToggleWidth: () -> Unit,
 ) : LinearLayout(context) {
 
     private var shift = false
@@ -30,11 +34,39 @@ class CarKeyboard(
         setBackgroundColor(Color.parseColor("#F2101010"))
         val pad = dp(4)
         setPadding(pad, pad, pad, pad)
+        addHeaderRow(fullWidth)
         addRow("1234567890")
         addRow("qwertyuiop")
         addRow("asdfghjkl")
         addRow("zxcvbnm")
         addActionRow()
+    }
+
+    /**
+     * Placement switch + an explicit way out. Until now the only way the keyboard went away
+     * was Enter submitting the field and the page taking focus — there was no deliberate
+     * close, and the width choice lived only in Advanced settings. The width button names
+     * where a tap goes (the other placement), not where the keyboard already is.
+     */
+    private fun addHeaderRow(fullWidth: Boolean) {
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+        val widthKey = keyView(
+            context.getString(if (fullWidth) dev.caraalink.R.string.keyboard_in_panel else dev.caraalink.R.string.keyboard_full_width),
+        ).apply {
+            textSize = 14f
+            setOnClickListener { onToggleWidth() }
+        }
+        row.addView(widthKey, keyParams(1.6f))
+
+        val closeKey = keyView(context.getString(dev.caraalink.R.string.keyboard_hide)).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#0B0B0B"))
+            background = rounded(0xFF8FD3D0.toInt(), dp(6).toFloat())
+            setOnClickListener { onClose() }
+        }
+        row.addView(closeKey, keyParams(1.6f))
+
+        addView(row, LayoutParams(MATCH_PARENT, dp(36)).apply { setMargins(dp(1), dp(1), dp(1), dp(3)) })
     }
 
     private fun addRow(chars: String) {

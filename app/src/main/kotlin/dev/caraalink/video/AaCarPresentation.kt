@@ -632,7 +632,14 @@ class AaCarPresentation(
         if (keyboard != null) return
         val pane = webPane ?: return
         pane.focusPage()
-        val kb = dev.caraalink.web.CarKeyboard(context) { code, meta -> pane.sendKey(code, meta) }
+        val fullWidth = dev.caraalink.settings.AppSettings.webKeyboardFullWidth(context)
+        val kb = dev.caraalink.web.CarKeyboard(
+            context = context,
+            onKey = { code, meta -> pane.sendKey(code, meta) },
+            fullWidth = fullWidth,
+            onClose = { hideKeyboard() },
+            onToggleWidth = { toggleKeyboardWidth() },
+        )
         val available = rootView?.height ?: 0
         // Taller than before on purpose: five rows in 210dp gave ~42dp keys, where a small touch
         // offset is the difference between the letter you aimed at and the one above it.
@@ -648,6 +655,18 @@ class AaCarPresentation(
         host.addView(kb, lp)
         keyboard = kb
         webLogger.log("keyboard shown (${if (host === rootView) "full width" else "in pane"})")
+    }
+
+    /**
+     * Rebuilds the keyboard in the other host (whole screen <-> web pane only) and remembers
+     * the choice in the same preference Advanced settings toggles, so the two never disagree.
+     */
+    private fun toggleKeyboardWidth() {
+        if (keyboard == null) return
+        val nowFull = dev.caraalink.settings.AppSettings.webKeyboardFullWidth(context)
+        dev.caraalink.settings.AppSettings.setWebKeyboardFullWidth(context, !nowFull)
+        hideKeyboard()
+        showKeyboard()
     }
 
     private fun hideKeyboard() {

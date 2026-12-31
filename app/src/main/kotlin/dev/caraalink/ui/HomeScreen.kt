@@ -1,5 +1,7 @@
 package dev.caraalink.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -9,6 +11,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,6 +55,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.caraalink.R
 import dev.caraalink.aa.AndroidAutoServer
 import dev.caraalink.connection.CarLink
+import dev.caraalink.connection.ConnectionPhase
 import dev.caraalink.connection.ConnectionSnapshot
 import dev.caraalink.connection.ConnectionStateHolder
 import dev.caraalink.connection.WirelessPhase
@@ -59,6 +63,7 @@ import dev.caraalink.diagnostics.DiagnosticLogger
 import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.ui.theme.Dash
+import dev.caraalink.ui.theme.Mono
 import dev.caraalink.wireless.HotspotStatus
 import dev.caraalink.wireless.WaitingOn
 import kotlinx.coroutines.Dispatchers
@@ -128,6 +133,13 @@ fun startHotspot(context: Context) {
 fun startSharedNetwork(context: Context) {
     val intent = Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_SHARED_NETWORK)
     context.startForegroundService(intent)
+}
+
+/** Opens the MM-Link TCP listener (testable with any VNC viewer; see Settings → MM-Link). */
+fun startMmLinkTcp(context: Context) {
+    context.startForegroundService(
+        Intent(context, UsbLinkForegroundService::class.java).setAction(UsbLinkForegroundService.ACTION_START_MML_TCP),
+    )
 }
 
 private fun retryWireless(context: Context, connection: ConnectionSnapshot) {
@@ -234,6 +246,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
     val cable = carConnected && connection.link == CarLink.CABLE
     val linkValue = when {
         !carConnected -> stringResource(R.string.strip_none)
+        connection.mmLinkActive -> stringResource(R.string.strip_mml_short)
         cable -> stringResource(R.string.link_cable_short)
         else -> stringResource(R.string.link_wireless_short)
     }
@@ -323,6 +336,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
             )
 
             Spacer(Modifier.height(20.dp))
+            LinkModePicker(connection)
+
+            Spacer(Modifier.height(20.dp))
             Hairline()
             Spacer(Modifier.height(20.dp))
 
@@ -345,6 +361,179 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenNearby: () -> Unit) {
                     if (tag != AppLanguage.current(context)) AppLanguage.set(context, tag)
                 },
                 onDismiss = { showLanguage = false },
+            )
+        }
+    }
+}
+
+/**
+ * The two car protocols, one tap apart. Tapping a mode switches for real: MM-Link starts its
+ * TCP listener (or takes the JVC accessory), Carbit/QDLink stops any MM-Link session so the
+ * usual cable/Wi-Fi flows own the screen again. A live session always wins over the remembered
+ * preference, so plugging the other kind of car in flips the picker by itself.
+ */
+@Composable
+private fun LinkModePicker(connection: ConnectionSnapshot) {
+    val context = LocalContext.current
+    var preferred by remember { mutableStateOf(AppSettings.linkMode(context)) }
+    val selected = when {
+        connection.mmLinkActive -> AppSettings.LinkMode.MMLINK
+        connection.phase.isCarConnected() -> AppSettings.LinkMode.CARBIT
+        else -> preferred
+    }
+    SectionLabel(stringResource(R.string.link_mode_section))
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Dash.Surface).border(1.dp, Dash.Border, shape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        LinkModeSegment(
+            icon = R.drawable.ic_usb,
+            label = stringResource(R.string.link_mode_carbit),
+            isSelected = selected == AppSettings.LinkMode.CARBIT,
+            modifier = Modifier.weight(1f),
+        ) {
+            preferred = AppSettings.LinkMode.CARBIT
+            AppSettings.setLinkMode(context, AppSettings.LinkMode.CARBIT)
+            if (connection.mmLinkActive) stopLink(context)
+        }
+        LinkModeSegment(
+            icon = R.drawable.ic_devices,
+            label = stringResource(R.string.link_mode_mml),
+            isSelected = selected == AppSettings.LinkMode.MMLINK,
+            modifier = Modifier.weight(1f),
+        ) {
+            preferred = AppSettings.LinkMode.MMLINK
+            AppSettings.setLinkMode(context, AppSettings.LinkMode.MMLINK)
+            if (!connection.mmLinkActive) startMmLinkTcp(context)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(
+            if (selected == AppSettings.LinkMode.MMLINK) R.string.link_mode_mml_hint else R.string.link_mode_carbit_hint,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = Dash.Muted,
+    )
+    if (selected == AppSettings.LinkMode.MMLINK) {
+        Spacer(Modifier.height(10.dp))
+        MmlAddressCard(connection) {
+            if (!connection.mmLinkActive) {
+                preferred = AppSettings.LinkMode.MMLINK
+                startMmLinkTcp(context)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkModeSegment(
+    icon: Int,
+    label: String,
+    isSelected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier.height(48.dp).clip(shape)
+            .background(if (isSelected) Dash.Accent else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painterResource(icon), contentDescription = null,
+            tint = if (isSelected) Dash.Ink else Dash.Muted,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            label,
+            color = if (isSelected) Dash.Ink else Dash.Text,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * While MM-Link is the mode: its address for a VNC viewer (tap copies it), or the USB state.
+ * Tapping the card while nothing is listening starts the listener.
+ */
+@Composable
+private fun MmlAddressCard(connection: ConnectionSnapshot, onTapIdle: () -> Unit) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(12.dp)
+    val address = connection.mmLinkAddress
+    val viewerConnected = connection.phase == ConnectionPhase.STREAMING
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Dash.Surface).border(1.dp, Dash.Border, shape)
+            .clickable {
+                when {
+                    address != null -> {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard.setPrimaryClip(ClipData.newPlainText("MM-Link", address))
+                        Toast.makeText(context, context.getString(R.string.mml_address_copied), Toast.LENGTH_SHORT).show()
+                    }
+                    !connection.mmLinkActive -> onTapIdle()
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painterResource(R.drawable.ic_wifi), contentDescription = null,
+                tint = Dash.Accent, modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                stringResource(if (connection.mmLinkActive) R.string.mml_listening_title else R.string.link_mode_mml),
+                style = MaterialTheme.typography.bodyLarge, color = Dash.Text,
+            )
+            Spacer(Modifier.weight(1f))
+            if (connection.mmLinkActive && address != null) {
+                Text(
+                    stringResource(R.string.mml_copy_hint),
+                    style = MaterialTheme.typography.bodySmall, color = Dash.Muted,
+                )
+            } else if (!connection.mmLinkActive) {
+                Text(
+                    stringResource(R.string.settings_mml_start),
+                    style = MaterialTheme.typography.bodySmall, color = Dash.Accent,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            address != null -> {
+                Text(
+                    stringResource(R.string.mml_open_viewer_hint),
+                    style = MaterialTheme.typography.bodyMedium, color = Dash.Muted,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    address,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = Mono),
+                    color = Dash.Text,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(if (viewerConnected) R.string.mml_viewer_connected else R.string.mml_waiting_viewer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (viewerConnected) Dash.Success else Dash.Muted,
+                )
+            }
+            connection.mmLinkActive -> Text(
+                stringResource(R.string.mml_via_usb),
+                style = MaterialTheme.typography.bodyMedium, color = Dash.Muted,
+            )
+            else -> Text(
+                stringResource(R.string.mml_not_running_hint, AppSettings.mmlPort(context)),
+                style = MaterialTheme.typography.bodyMedium, color = Dash.Muted,
             )
         }
     }
@@ -379,7 +568,7 @@ private fun HomeActions(state: HomeState, connection: ConnectionSnapshot, onOpen
             Spacer(Modifier.height(2.dp))
             ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }
-        HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS || connection.link == CarLink.HOTSPOT) {
+        HomeState.CONNECTED -> if (connection.link == CarLink.WIRELESS || connection.link == CarLink.HOTSPOT || connection.mmLinkActive) {
             Spacer(Modifier.height(2.dp))
             ActionRow(painterResource(R.drawable.ic_wifi), stringResource(R.string.home_disconnect)) { stopLink(context) }
         }

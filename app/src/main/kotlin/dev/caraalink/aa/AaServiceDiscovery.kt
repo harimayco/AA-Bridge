@@ -120,6 +120,17 @@ object AaServiceDiscovery {
         val driverPosition: Int = DRIVER_POSITION_LEFT,
         /** Declare only the required system sink, so AA plays media and guidance on the phone itself. */
         val phoneMediaAudio: Boolean = false,
+        /**
+         * Advertise UiConfig (VideoConfiguration field 11, legacy scheme: margins only)
+         * so the phone accepts runtime UpdateUiConfigRequest margin updates mid-session.
+         * **Currently default off**: alpha5's GAL>=4.3 variant killed gearhead at boot on
+         * AA 18.1 (31 Dec logs), and the legacy variant still correlates with first-attempt
+         * deaths right after a head-unit-server restart (alpha6 logs: EOF/reset ~0.25 s
+         * after discovery on 2/2 post-restart boots, second attempt healthy). Until a
+         * schema is proven on a real phone, field 11 stays out of discovery and the
+         * runtime sender stays dormant -- settles take the proven reconnect path.
+         */
+        val uiConfigUpdate: Boolean = false,
     )
 
     /**
@@ -323,20 +334,71 @@ object AaServiceDiscovery {
     private const val ASPECT_EPSILON = 0.01f
 
     /**
+     * The margins [configFromSettings] would negotiate for [resolution] fitted into a
+     * pane of [paneWidth]x[paneHeight] right now -- the same auto-crop rule, factored
+     * out so a split settle can compute the target margins for a runtime
+     * UpdateUiConfigRequest without rebuilding the whole config.
+     */
+    fun marginsForPane(
+        context: Context,
+        resolution: AaResolution,
+        paneWidth: Int,
+        paneHeight: Int,
+    ): Pair<Int, Int> =
+        if (AppSettings.aaAutoCrop(context) && AppSettings.aaFillMode(context) == AppSettings.AaFillMode.FIT) {
+            autoMargin(resolution, paneWidth, paneHeight)
+        } else {
+            0 to 0
+        }
+
+    /**
+     * `Insets{top=1, bottom=2, left=3, right=4}` (legacy UiConfig schema) for a margin
+     * *total* split evenly across both sides (top/left get the floor, bottom/right the
+     * remainder). Getting the order wrong makes the phone crop the wrong axes -- and
+     * reading these numbers as a cutout rect (right < left) is one plausible reason
+     * the alpha5 AdditionalVideoConfig variant killed gearhead at boot.
+     */
+    fun insetsMessage(widthMargin: Int, heightMargin: Int): ByteArray {
+        val top = heightMargin / 2
+        val left = widthMargin / 2
+        return AaProtobuf.Writer()
+            .int(1, top)
+            .int(2, heightMargin - top)
+            .int(3, left)
+            .int(4, widthMargin - left)
+            .build()
+    }
+
+    /**
+     * `UiConfig{margins=1}` (legacy schema) -- VideoConfiguration field 11 in discovery,
+     * and field 1 of UpdateUiConfigRequest at runtime. Margins only, deliberately: this
+     * is the variant pre-GAL4.3 phones merge field-by-field, and the one open-headunit
+     * ships against real Android Auto phones. It retargets the content rect inside the
+     * negotiated frame; it cannot change the resolution enum, DPI, or codec.
+     */
+    fun uiConfigMessage(widthMargin: Int, heightMargin: Int): ByteArray =
+        AaProtobuf.Writer()
+            .message(1, insetsMessage(widthMargin, heightMargin))
+            .build()
+
+    /**
      * Serialized `ServiceDiscoveryResponse`. Deliberately minimal: a video
      * sink and an input source, which is what the CarAALink path needs. Audio
      * and sensor channels are omitted rather than guessed at — add them from
      * the protos when there is evidence they are needed.
      */
     fun build(config: Config = Config()): ByteArray {
-        val videoConfig = AaProtobuf.Writer()
+        val videoWriter = AaProtobuf.Writer()
             .int(1, config.resolution.protocolValue) // codec_resolution
             .int(2, config.frameRate)                // frame_rate
             .int(3, config.widthMargin)              // width_margin
             .int(4, config.heightMargin)             // height_margin
             .int(5, config.density)                  // density
             .int(10, CODEC_VIDEO_H264_BP)            // video_codec_type
-            .build()
+        if (config.uiConfigUpdate) {
+            videoWriter.message(11, uiConfigMessage(config.widthMargin, config.heightMargin))
+        }
+        val videoConfig = videoWriter.build()
 
         // openauto's VideoMediaSinkService::fillFeatures() sets available_type
         // to MEDIA_CODEC_VIDEO_H264_BP and available_while_in_call=true on a

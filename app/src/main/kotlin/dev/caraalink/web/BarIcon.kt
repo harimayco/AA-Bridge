@@ -81,6 +81,8 @@ class BarIcon(private val kind: Kind) : Drawable() {
                 path.lineTo(cx - r * 0.58f, cy + r * 0.85f)
                 path.lineTo(cx - r * 0.58f, cy - r * 0.1f)
                 path.lineTo(cx - r * 0.95f, cy - r * 0.1f)
+                // Close back to the apex — without this the left roof slope is missing.
+                path.close()
             }
 
             Kind.EXPAND -> {

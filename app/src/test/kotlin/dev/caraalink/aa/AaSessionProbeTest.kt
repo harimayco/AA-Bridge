@@ -19,6 +19,15 @@ import org.mockito.Mockito.`when`
 
 class AaSessionProbeTest {
 
+    // A burst of restarts must not connect into gearhead's teardown window.
+    @Test
+    fun `probe starts are paced after a stop`() {
+        assertEquals(0L, AaSessionProbe.probeStartDelayMs(0L, 10_000L))
+        assertEquals(500L, AaSessionProbe.probeStartDelayMs(10_000L, 11_000L))
+        assertEquals(0L, AaSessionProbe.probeStartDelayMs(10_000L, 11_500L))
+        assertEquals(0L, AaSessionProbe.probeStartDelayMs(10_000L, 20_000L))
+    }
+
     @get:Rule
     val tmp = TemporaryFolder()
 

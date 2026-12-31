@@ -84,9 +84,6 @@
     <string name="settings_section_advanced">Lanjutan</string>
     <string name="settings_send_logs_hint">Bagikan log ke dukungan</string>
     <string name="settings_web_login_hint">Masuk di HP</string>
-    <string name="settings_open_web">Buka panel web di mobil</string>
-    <string name="settings_open_web_hint">Membuka panel di layar mobil. Sambungkan dulu kalau belum.</string>
-    <string name="settings_open_web_toast">Membuka di mobil. Sambungkan dulu kalau belum.</string>
 
     <string name="web_login">Login YouTube</string>
     <string name="web_login_screen">Login situs</string>
@@ -171,4 +168,29 @@
     <string name="strip_none">—</string>
     <string name="home_not_responding_body">Server Android Auto macet. Hentikan, lalu mulai lagi.</string>
     <string name="ring_not_responding">Tidak merespons</string>
+
+    <!-- MM-Link (alpha). -->
+    <string name="settings_mml_start">Mulai listener MM-Link (TCP)</string>
+    <string name="fgs_mml_status">MM-Link · %1$s</string>
+
+    <!-- Dashboard link-mode picker. -->
+    <string name="link_mode_section">Mode link</string>
+    <string name="link_mode_carbit">Carbit / QDLink</string>
+    <string name="link_mode_mml">MM-Link</string>
+    <string name="link_mode_carbit_hint">Kabel USB atau Wi-Fi — link mobil seperti biasa</string>
+    <string name="link_mode_mml_hint">JVC Kenwood Display Audio · viewer VNC</string>
+    <string name="mml_listening_title">MM-Link mendengarkan</string>
+    <string name="mml_open_viewer_hint">Buka VNC viewer lalu hubungkan ke alamat ini</string>
+    <string name="mml_waiting_viewer">Menunggu viewer…</string>
+    <string name="mml_viewer_connected">Viewer terhubung</string>
+    <string name="mml_address_copied">Alamat disalin</string>
+    <string name="mml_copy_hint">Ketuk untuk menyalin</string>
+    <string name="mml_via_usb">Terhubung lewat USB ke head unit</string>
+    <string name="mml_not_running_hint">Port %1$d · ketuk untuk memulai listener</string>
+    <string name="strip_mml_short">MM-Link</string>
+
+    <!-- Car keyboard header. -->
+    <string name="keyboard_hide">Sembunyikan keyboard</string>
+    <string name="keyboard_full_width">Lebar penuh</string>
+    <string name="keyboard_in_panel">Di panel</string>
 </resources>

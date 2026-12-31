@@ -88,6 +88,9 @@ object AaSplitTarget {
         // The margins that shape Android Auto to the pane are negotiated in the same handshake, so a
         // pane whose shape drifted far enough needs one reconnect to render at the new shape. Below
         // this threshold the picture is simply rescaled, and the bars are too small to matter.
+        // 20% (was 8%): during a drag the pane aspect walks through many small drifts, and a
+        // reconnect per 8% step was several black screens a minute (31 Dec logs). Same-class
+        // drifts under this are rescaled live by the presentation instead.
         val drifted = effectiveAspect > 0f &&
             kotlin.math.abs(aspect - effectiveAspect) / effectiveAspect > ASPECT_DRIFT
         paneWidth = width
@@ -139,5 +142,5 @@ object AaSplitTarget {
         lastPortraitLayout = null
     }
 
-    private const val ASPECT_DRIFT = 0.08f
+    private const val ASPECT_DRIFT = 0.20f
 }

@@ -76,6 +76,11 @@ object AaFraming {
     const val MSG_MEDIA_CONFIG = 32771
     const val MSG_MEDIA_VIDEO_FOCUS_REQUEST = 32775
     const val MSG_MEDIA_VIDEO_FOCUS_NOTIFICATION = 32776
+    // 0x8009/0x800A (newer AA): HU -> phone runtime UI-config update (insets/margins
+    // within the already-negotiated resolution), phone replies on the same ids' pair.
+    // Cannot change the resolution enum or DPI -- see AaServiceDiscovery.uiConfigMessage.
+    const val MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST = 32777
+    const val MSG_MEDIA_UPDATE_UI_CONFIG_RESPONSE = 32778
     const val MSG_AV_MEDIA_ACK = 32772
     const val MSG_MEDIA_MICROPHONE_REQUEST = 32773
     // Quirk, cited from aasdk's MediaSourceService::sendMicrophoneOpenResponse():
@@ -210,6 +215,8 @@ object AaFraming {
         MSG_MEDIA_CONFIG -> "MEDIA_CONFIG"
         MSG_MEDIA_VIDEO_FOCUS_REQUEST -> "MEDIA_VIDEO_FOCUS_REQUEST"
         MSG_MEDIA_VIDEO_FOCUS_NOTIFICATION -> "MEDIA_VIDEO_FOCUS_NOTIFICATION"
+        MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST -> "UPDATE_UI_CONFIG_REQUEST"
+        MSG_MEDIA_UPDATE_UI_CONFIG_RESPONSE -> "UPDATE_UI_CONFIG_RESPONSE"
         MSG_SENSOR_RESPONSE -> "SENSOR_RESPONSE"
         MSG_AV_MEDIA_ACK -> "AV_MEDIA_ACK"
         else -> "msg#$id"

@@ -61,6 +61,13 @@ class AaSessionProbe(
         // The server can refuse connections for ~20s after Start, so retry well past that.
         val maxAttempts: Int = 8,
         val retryDelayMs: Long = 2_000,
+        /**
+         * Extra silent (version-timeout) attempts before declaring the server stuck.
+         * 0 on a cold start: one silent attempt already means wedged. A reconnect probe
+         * sets this higher -- arriving while gearhead is still tearing the old session
+         * down looks exactly like silence, and retrying beats declaring NOT_RESPONDING.
+         */
+        val silentRetries: Int = 0,
         /** True only for the on-phone Car Preview session -- see AaServiceDiscovery.configFromSettings(). */
         val preview: Boolean = false,
     )
@@ -77,6 +84,19 @@ class AaSessionProbe(
         @Volatile
         var active: AaSessionProbe? = null
             private set
+
+        /** Minimum gap between one probe's socket closing and the next probe connecting. */
+        internal const val PROBE_START_GAP_MS = 1_500L
+
+        /** A stop landing sooner than this after start waits out the handshake instead of aborting it. */
+        internal const val HANDSHAKE_GRACE_MS = 2_000L
+
+        @Volatile
+        private var lastProbeStoppedAtMs = 0L
+
+        /** Pure pacing rule, so the gap logic is testable without a socket. */
+        internal fun probeStartDelayMs(lastStoppedAtMs: Long, nowMs: Long): Long =
+            (lastStoppedAtMs + PROBE_START_GAP_MS - nowMs).coerceIn(0L, PROBE_START_GAP_MS)
     }
 
     private val logger = DiagnosticLogger(context, "aa-session")
@@ -90,8 +110,33 @@ class AaSessionProbe(
     /** Called once, when the server first answers the version request. */
     @Volatile
     var onAnswered: (() -> Unit)? = null
+    /** Called when the phone acknowledges an UpdateUiConfigRequest (0x800A). */
+    @Volatile
+    var onUiConfigAck: (() -> Unit)? = null
+    /** Resolution negotiated at service discovery on this connection; null until then. */
+    @Volatile
+    var negotiatedResolution: AaServiceDiscovery.AaResolution? = null
+        private set
+    /** Margins currently negotiated/applied, as totals (legacy width_margin/height_margin). */
+    @Volatile
+    var currentWidthMargin = 0
+        private set
+    @Volatile
+    var currentHeightMargin = 0
+        private set
+    @Volatile
+    var uiConfigGeneration = 0
+        private set
+    @Volatile
+    var uiConfigAckGeneration = 0
+        private set
+    /** Whether field 11 was advertised at discovery; the runtime sender stays dormant without it. */
+    @Volatile
+    var uiConfigAdvertised = false
+        private set
     private var answered = false
     private var serverSilent = false
+    @Volatile private var startedAtMs = 0L
     private var socket: Socket? = null
     private var worker: Thread? = null
 
@@ -290,6 +335,48 @@ class AaSessionProbe(
      * the AA protos and not from a confirmed exchange. A wrong field is ignored by AA rather than
      * fatal, so the worst case is "the wheel still does nothing"; the log line says whether we sent.
      */
+    /**
+     * Runtime resize within the negotiated resolution: asks the phone to re-lay its UI
+     * into a new content rect (margins) on the video channel (UpdateUiConfigRequest,
+     * 0x8009). Returns false when there is no live channel to send on, when field 11 was
+     * not advertised at discovery, or when the send could not be queued. The caller owns
+     * the fallback: if [uiConfigAckGeneration] does not advance promptly
+     * ([onUiConfigAck] fires on the phone's 0x800A reply), it reconnects instead.
+     *
+     * The actual socket write runs on [touchExecutor] like sendTouch: calling it from
+     * the main thread threw NetworkOnMainThreadException after the TLS record had
+     * already been produced (alpha6 logs, 31 Dec), corrupting the stream.
+     */
+    fun updateUiConfig(widthMargin: Int, heightMargin: Int): Boolean {
+        if (!uiConfigAdvertised) return false
+        val ch = activeChannel ?: return false
+        if (!isConnectionActive) return false
+        val generation = ++uiConfigGeneration
+        val payload = AaProtobuf.Writer()
+            .message(1, AaServiceDiscovery.uiConfigMessage(widthMargin, heightMargin))
+            .build()
+        return runCatching {
+            touchExecutor.execute {
+                runCatching {
+                    ch.sendChannelSpecific(
+                        AaServiceDiscovery.CHANNEL_MEDIA_SINK_VIDEO,
+                        AaFraming.MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST,
+                        payload,
+                    )
+                    currentWidthMargin = widthMargin
+                    currentHeightMargin = heightMargin
+                    logger.log("TX UPDATE_UI_CONFIG_REQUEST margins=${widthMargin}x$heightMargin (gen=$generation)")
+                }.onFailure {
+                    logger.log("UPDATE_UI_CONFIG_REQUEST send failed: $it")
+                }
+            }
+            true
+        }.getOrElse {
+            logger.log("UPDATE_UI_CONFIG_REQUEST could not be queued: $it")
+            false
+        }
+    }
+
     fun sendKey(keycode: Int) {
         val channel = activeChannel ?: return
         runCatching {
@@ -348,18 +435,28 @@ class AaSessionProbe(
         // in the trillions of ms. Seeding this at start() closes that gap;
         // the later resets (post-handshake, per real frame) still apply.
         lastVideoFrameAt = System.currentTimeMillis()
+        startedAtMs = lastVideoFrameAt
         worker = urgentThread({ run() }, "AaSessionProbe")
         active = this
         worker!!.start()
     }
 
-    fun stop() {
+    /**
+     * Ends the session. [force] closes the socket at once; without it, a stop landing in the
+     * first [HANDSHAKE_GRACE_MS] after start (before TLS, so no graceful shutdown is possible
+     * yet) waits out the rest of the grace first -- aborting a handshake 50 ms in is exactly
+     * what left gearhead's server deaf to the next connection (31 Dec logs). If the version
+     * answer arrives during the wait, teardown takes the graceful path instead.
+     */
+    fun stop(force: Boolean = false) {
         val ch = activeChannel
         draining = ch != null
         if (!running.compareAndSet(true, false)) {
             draining = false
             return
         }
+        val ageMs = if (startedAtMs > 0) System.currentTimeMillis() - startedAtMs else Long.MAX_VALUE
+        val deferMs = if (!force && ch == null && ageMs < HANDSHAKE_GRACE_MS) HANDSHAKE_GRACE_MS - ageMs else 0L
         logger.log("=== session probe stopped")
         if (active === this) active = null
         // Confirmed from mrmees/open-android-auto's own protocol docs
@@ -379,10 +476,15 @@ class AaSessionProbe(
         // stop() is usually called on the main thread, where this socket write threw
         // NetworkOnMainThreadException, so the request never went out. Tear down on a worker.
         Thread({
-            if (ch != null) {
+            if (deferMs > 0) {
+                logger.log("stop during handshake -- waiting ${deferMs}ms before closing the socket")
+                runCatching { Thread.sleep(deferMs) }
+            }
+            val chNow = activeChannel ?: ch
+            if (chNow != null) {
                 val sent = runCatching {
                     val reason = AaProtobuf.Writer().int(1, 1).build() // ShutdownReason.USER_SELECTION
-                    ch.sendControlEncrypted(AaFraming.MSG_SHUTDOWN_REQUEST, reason)
+                    chNow.sendControlEncrypted(AaFraming.MSG_SHUTDOWN_REQUEST, reason)
                 }.onFailure { logger.log("graceful ShutdownRequest send failed (continuing teardown): $it") }.isSuccess
                 if (sent && !shutdownAcked.await(SHUTDOWN_ACK_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                     logger.log("no SHUTDOWN_RESPONSE within ${SHUTDOWN_ACK_TIMEOUT_MS}ms -- closing anyway")
@@ -390,6 +492,7 @@ class AaSessionProbe(
                 draining = false
             }
             runCatching { socket?.close() }
+            lastProbeStoppedAtMs = System.currentTimeMillis()
             socket = null
             worker?.interrupt()
             worker = null
@@ -422,8 +525,23 @@ class AaSessionProbe(
         // reporting a protocol failure that is really a stale-session artefact.
         var attempt = 0
         try {
+            // One queued reconnect, paced: never connect into gearhead's teardown window.
+            // A burst of start/stop (mode toggles, split drags) used to abort handshakes at
+            // 50 ms and leave the server deaf on the next attempt (31 Dec logs).
+            val paceMs = probeStartDelayMs(lastProbeStoppedAtMs, System.currentTimeMillis())
+            if (paceMs > 0) {
+                logger.log("pacing probe start by ${paceMs}ms after previous stop")
+                try {
+                    Thread.sleep(paceMs)
+                } catch (e: InterruptedException) {
+                    logger.log("probe start pacing interrupted (stop requested) -- ending")
+                    return
+                }
+                if (!running.get()) return
+            }
             while (running.get() && (everEstablished || attempt < config.maxAttempts)) {
                 attempt++
+                serverSilent = false
                 logger.log(
                     if (everEstablished) "--- reconnecting (auto-reconnect, session was live before)"
                     else "--- attempt $attempt/${config.maxAttempts}",
@@ -431,9 +549,15 @@ class AaSessionProbe(
                 attemptOnce()
                 if (!running.get()) return
                 if (serverSilent && !everEstablished) {
-                    // It stays silent until the driver restarts it, so say so now instead of retrying.
-                    logger.log("no VERSION_RESPONSE in ${config.versionTimeoutMs}ms -- server stuck until restarted")
-                    break
+                    if (attempt > config.silentRetries) {
+                        // It stays silent until the driver restarts it, so say so now instead of retrying.
+                        logger.log("no VERSION_RESPONSE in ${config.versionTimeoutMs}ms -- server stuck until restarted")
+                        break
+                    }
+                    logger.log(
+                        "no VERSION_RESPONSE in ${config.versionTimeoutMs}ms (attempt $attempt) -- " +
+                            "server may still be tearing down, retrying",
+                    )
                 }
                 if (everEstablished) attempt = 0
                 // stop() interrupts this worker thread -- if that lands
@@ -455,6 +579,7 @@ class AaSessionProbe(
         } finally {
             running.set(false)
             runCatching { socket?.close() }
+            lastProbeStoppedAtMs = System.currentTimeMillis()
             socket = null
             if (active === this) active = null
         }
@@ -502,7 +627,8 @@ class AaSessionProbe(
             s.soTimeout = config.readTimeoutMs
             if (!answered) {
                 answered = true
-                runCatching { onAnswered?.invoke() }
+                // A stop that landed mid-handshake must not resurrect the surface it just tore down.
+                if (running.get()) runCatching { onAnswered?.invoke() }
             }
 
             // --- rung 2: TLS inside encapsulated-SSL control messages ---
@@ -716,6 +842,13 @@ class AaSessionProbe(
                             mediaExecutor.execute { videoSink?.invoke(0L, chBody) }
                         }
                         sendAvAck(channel, message.channelId)
+                    } else if (chId == AaFraming.MSG_MEDIA_UPDATE_UI_CONFIG_RESPONSE &&
+                        message.channelId == AaServiceDiscovery.CHANNEL_MEDIA_SINK_VIDEO
+                    ) {
+                        uiConfigAckGeneration = uiConfigGeneration
+                        logger.log("RX UPDATE_UI_CONFIG_RESPONSE ack gen=$uiConfigAckGeneration")
+                        runCatching { onUiConfigAck?.invoke() }
+                        sendAvAck(channel, message.channelId)
                     } else if (message.channelId == AaServiceDiscovery.CHANNEL_MEDIA_SINK_MEDIA_AUDIO &&
                         (chId == AaFraming.MSG_MEDIA_CODEC_CONFIG || chId == AaFraming.MSG_MEDIA_DATA)
                     ) {
@@ -826,6 +959,10 @@ class AaSessionProbe(
                         runCatching { onEstablished?.invoke() }
                         val discoveryConfig = AaServiceDiscovery.configFromSettings(context, preview = config.preview)
                         phoneMediaAudio = discoveryConfig.phoneMediaAudio
+                        negotiatedResolution = discoveryConfig.resolution
+                        currentWidthMargin = discoveryConfig.widthMargin
+                        currentHeightMargin = discoveryConfig.heightMargin
+                        uiConfigAdvertised = discoveryConfig.uiConfigUpdate
                         val response = AaServiceDiscovery.build(discoveryConfig)
                         logger.log("TX SERVICE_DISCOVERY_RESPONSE ${response.size}B (${AaServiceDiscovery.describe(discoveryConfig)})")
                         logger.logBytes("TXBODY", response, response.size)

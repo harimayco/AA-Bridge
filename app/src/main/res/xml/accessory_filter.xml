@@ -16,4 +16,9 @@
     <usb-accessory
         manufacturer="Neusoft"
         model="QDriveLink" />
+    <!-- MM-Link (JVC Kenwood Display Audio 1.3.0): exact strings from its accessory_filter.xml -->
+    <usb-accessory
+        manufacturer="com.jvckenwood"
+        model="mmlink"
+        version="1.0" />
 </resources>
