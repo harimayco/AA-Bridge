@@ -215,7 +215,7 @@ private class FirstBytesInputStream(
     private fun capture(v: Int) {
         if (captured.size() < LIMIT) {
             captured.write(v)
-            if (captured.size() >= LIMIT) flush()
+            if (captured.size() >= LIMIT) logFirst()
         }
     }
 
@@ -223,14 +223,14 @@ private class FirstBytesInputStream(
         val take = minOf(n, LIMIT - captured.size())
         if (take > 0) {
             captured.write(b, off, take)
-            if (captured.size() >= LIMIT) flush()
+            if (captured.size() >= LIMIT) logFirst()
         }
     }
 
-    private fun flush() {
+    private fun logFirst() {
         if (!logged) {
             logged = true
-            log("$tag first ${captured.size()} bytes: " + captured.toByteArray().joinToString(" ") { "%02x".format(it) })
+            log("$tag first ${captured.size()} bytes: " + captured.toByteArray().joinToString(" ") { "%02x".format(it.toInt() and 0xff) })
         }
     }
 
@@ -253,7 +253,7 @@ private class FirstBytesOutputStream(
         delegate.write(v)
         if (captured.size() < LIMIT) {
             captured.write(v)
-            if (captured.size() >= LIMIT) flush()
+            if (captured.size() >= LIMIT) logFirst()
         }
     }
 
@@ -262,14 +262,14 @@ private class FirstBytesOutputStream(
         val take = minOf(len, LIMIT - captured.size())
         if (take > 0) {
             captured.write(b, off, take)
-            if (captured.size() >= LIMIT) flush()
+            if (captured.size() >= LIMIT) logFirst()
         }
     }
 
-    private fun flush() {
+    private fun logFirst() {
         if (!logged) {
             logged = true
-            log("$tag first ${captured.size()} bytes: " + captured.toByteArray().joinToString(" ") { "%02x".format(it) })
+            log("$tag first ${captured.size()} bytes: " + captured.toByteArray().joinToString(" ") { "%02x".format(it.toInt() and 0xff) })
         }
     }
 
