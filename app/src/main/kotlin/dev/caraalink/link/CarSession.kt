@@ -324,10 +324,12 @@ class CarSession(
         // The decoder deliberately survives: its last frame stays on screen through the
         // reconnect instead of a black gap (see attachFirstFrameDecoder for the size
         // guard on reuse). release()/onSurface(null) still stop it for real.
-        // Gearhead holds the previous session for ~2s after it goes away, so the first
-        // probe starts early (~0.8s, paced by the probe itself) and rides out the rest
-        // of the teardown with short silent retries instead of one long blind wait.
-        // A newer settle supersedes this start (generation check in the runnable).
+        // Gearhead holds the previous session for ~2s after it goes away (31 Dec alpha6
+        // logs: starting at 0.8s into that window and retrying 5x in 8s left the server
+        // deaf for minutes, while alpha3/4's patient 2.6s + 5s-timeout attempt simply
+        // worked), so the proven wait stays -- with one silent retry (see
+        // startReconnectProbe) for the cases where teardown runs long. A newer settle
+        // supersedes this start (generation check in the runnable).
         main.removeCallbacks(reconnectStartRunnable)
         main.postDelayed(reconnectStartRunnable, RECONNECT_START_DELAY_MS)
     }
@@ -349,15 +351,16 @@ class CarSession(
             config.widthMargin,
             config.heightMargin,
         )
-        // Adaptive reconnect probe: short version timeout with several silent retries, so
-        // arriving during gearhead's teardown costs ~1.6 s per try instead of a blind
-        // 2.6 s wait plus a 5 s timeout. Declared stuck only after the retries run out.
+        // Patient reconnect probe: full 5 s version wait, one silent retry. (Alpha5's
+        // 1.2 s timeout x5 rapid-fire attempts are what wedged gearhead for minutes in
+        // the 31 Dec alpha6 logs -- each aborted attempt is another unclean death for
+        // a server that is still tearing the old session down.)
         val probe = dev.caraalink.aa.AaSessionProbe(
             context,
             dev.caraalink.aa.AaSessionProbe.Config(
-                versionTimeoutMs = 1_200,
-                silentRetries = 4,
-                retryDelayMs = 400,
+                versionTimeoutMs = 5_000,
+                silentRetries = 1,
+                retryDelayMs = 1_000,
             ),
         )
         probe.onEstablished = {
@@ -979,7 +982,7 @@ class CarSession(
         private const val NOT_RESPONDING_RETRY_MS = 5_000L
         private const val STUCK_POLL_MAX_MS = 60_000L
         private const val SPLIT_SETTLE_DEBOUNCE_MS = 900L
-        private const val RECONNECT_START_DELAY_MS = 800L
+        private const val RECONNECT_START_DELAY_MS = 2_600L
         private const val UI_CONFIG_ACK_TIMEOUT_MS = 1_500L
 
         /** Next stuck-server poll interval: double each time, capped. Pure, so it is testable. */

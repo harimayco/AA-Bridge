@@ -130,6 +130,10 @@ class AaSessionProbe(
     @Volatile
     var uiConfigAckGeneration = 0
         private set
+    /** Whether field 11 was advertised at discovery; the runtime sender stays dormant without it. */
+    @Volatile
+    var uiConfigAdvertised = false
+        private set
     private var answered = false
     private var serverSilent = false
     @Volatile private var startedAtMs = 0L
@@ -334,13 +338,17 @@ class AaSessionProbe(
     /**
      * Runtime resize within the negotiated resolution: asks the phone to re-lay its UI
      * into a new content rect (margins) on the video channel (UpdateUiConfigRequest,
-     * 0x8009). Returns false when there is no live channel to send on. The caller owns
-     * the fallback: if [uiConfigAckGeneration] does not advance past the returned
-     * generation promptly ([onUiConfigAck] fires on the phone's 0x800A reply), it
-     * reconnects instead. This is the default settle path whenever the negotiated
-     * resolution is unchanged; there is no setting for it.
+     * 0x8009). Returns false when there is no live channel to send on, when field 11 was
+     * not advertised at discovery, or when the send could not be queued. The caller owns
+     * the fallback: if [uiConfigAckGeneration] does not advance promptly
+     * ([onUiConfigAck] fires on the phone's 0x800A reply), it reconnects instead.
+     *
+     * The actual socket write runs on [touchExecutor] like sendTouch: calling it from
+     * the main thread threw NetworkOnMainThreadException after the TLS record had
+     * already been produced (alpha6 logs, 31 Dec), corrupting the stream.
      */
     fun updateUiConfig(widthMargin: Int, heightMargin: Int): Boolean {
+        if (!uiConfigAdvertised) return false
         val ch = activeChannel ?: return false
         if (!isConnectionActive) return false
         val generation = ++uiConfigGeneration
@@ -348,17 +356,23 @@ class AaSessionProbe(
             .message(1, AaServiceDiscovery.uiConfigMessage(widthMargin, heightMargin))
             .build()
         return runCatching {
-            ch.sendChannelSpecific(
-                AaServiceDiscovery.CHANNEL_MEDIA_SINK_VIDEO,
-                AaFraming.MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST,
-                payload,
-            )
-            currentWidthMargin = widthMargin
-            currentHeightMargin = heightMargin
-            logger.log("TX UPDATE_UI_CONFIG_REQUEST margins=${widthMargin}x$heightMargin (gen=$generation)")
+            touchExecutor.execute {
+                runCatching {
+                    ch.sendChannelSpecific(
+                        AaServiceDiscovery.CHANNEL_MEDIA_SINK_VIDEO,
+                        AaFraming.MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST,
+                        payload,
+                    )
+                    currentWidthMargin = widthMargin
+                    currentHeightMargin = heightMargin
+                    logger.log("TX UPDATE_UI_CONFIG_REQUEST margins=${widthMargin}x$heightMargin (gen=$generation)")
+                }.onFailure {
+                    logger.log("UPDATE_UI_CONFIG_REQUEST send failed: $it")
+                }
+            }
             true
         }.getOrElse {
-            logger.log("UPDATE_UI_CONFIG_REQUEST send failed: $it")
+            logger.log("UPDATE_UI_CONFIG_REQUEST could not be queued: $it")
             false
         }
     }
@@ -948,6 +962,7 @@ class AaSessionProbe(
                         negotiatedResolution = discoveryConfig.resolution
                         currentWidthMargin = discoveryConfig.widthMargin
                         currentHeightMargin = discoveryConfig.heightMargin
+                        uiConfigAdvertised = discoveryConfig.uiConfigUpdate
                         val response = AaServiceDiscovery.build(discoveryConfig)
                         logger.log("TX SERVICE_DISCOVERY_RESPONSE ${response.size}B (${AaServiceDiscovery.describe(discoveryConfig)})")
                         logger.logBytes("TXBODY", response, response.size)

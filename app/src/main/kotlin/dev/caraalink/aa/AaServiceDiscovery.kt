@@ -121,15 +121,16 @@ object AaServiceDiscovery {
         /** Declare only the required system sink, so AA plays media and guidance on the phone itself. */
         val phoneMediaAudio: Boolean = false,
         /**
-         * Advertise UiConfig (VideoConfiguration field 11, legacy schema: margins only)
+         * Advertise UiConfig (VideoConfiguration field 11, legacy scheme: margins only)
          * so the phone accepts runtime UpdateUiConfigRequest margin updates mid-session.
-         * The GAL>=4.3 AdditionalVideoConfig variant was tried first (alpha5): on the
-         * owner's AA 18.1 the phone read fields 6/7 as the legacy supported_actions /
-         * cutouts with invalid values and its projection service died right after
-         * discovery (31 Dec logs, 3/3 boots) -- so field 11 stays legacy here, which
-         * merges single-field updates on phones that predate GAL 4.3.
+         * **Currently default off**: alpha5's GAL>=4.3 variant killed gearhead at boot on
+         * AA 18.1 (31 Dec logs), and the legacy variant still correlates with first-attempt
+         * deaths right after a head-unit-server restart (alpha6 logs: EOF/reset ~0.25 s
+         * after discovery on 2/2 post-restart boots, second attempt healthy). Until a
+         * schema is proven on a real phone, field 11 stays out of discovery and the
+         * runtime sender stays dormant -- settles take the proven reconnect path.
          */
-        val uiConfigUpdate: Boolean = true,
+        val uiConfigUpdate: Boolean = false,
     )
 
     /**
