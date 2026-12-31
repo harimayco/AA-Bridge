@@ -137,7 +137,7 @@ class MmlSession(
             }
             if (stopped) return
             logger.log("viewer disconnected")
-            ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ATTACHED) }
+            ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.DISCONNECTED) }
         }
     }
 

@@ -309,7 +309,10 @@ class UsbLinkForegroundService : Service() {
         ConnectionStateHolder.update {
             it.copy(
                 link = CarLink.CABLE, wireless = WirelessPhase.IDLE, suggestion = null,
-                phase = ConnectionPhase.ATTACHED, carName = "MM-Link", lastError = null,
+                // A USB accessory really is attached; a TCP listener is only listening — the
+                // viewer connecting is what flips the phase to STREAMING, i.e. "connected".
+                phase = if (accessory != null) ConnectionPhase.ATTACHED else ConnectionPhase.DISCONNECTED,
+                carName = "MM-Link", lastError = null,
             )
         }
         lateinit var m: MmlSession
