@@ -1,6 +1,7 @@
 package dev.caraalink.link
 
 import dev.caraalink.video.CarScreen
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,14 @@ class CarSessionWatchdogTest {
         assertTrue(CarSession.aaStalled(silentMs = 10_001, videoStaleMs = 10_001, silentLimitMs = 10_000))
         // The clock redraws every minute, so no frame for longer is a frozen picture.
         assertTrue(CarSession.aaStalled(silentMs = 0, videoStaleMs = 90_001, silentLimitMs = 10_000))
+    }
+
+    @Test
+    fun `stuck server poll backs off doubling to a cap`() {
+        assertEquals(10_000L, CarSession.nextStuckPollDelayMs(5_000L))
+        assertEquals(20_000L, CarSession.nextStuckPollDelayMs(10_000L))
+        assertEquals(60_000L, CarSession.nextStuckPollDelayMs(40_000L))
+        assertEquals(60_000L, CarSession.nextStuckPollDelayMs(60_000L))
     }
 
     @Test

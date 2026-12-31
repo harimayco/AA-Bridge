@@ -164,7 +164,11 @@ class CarSession(
         dev.caraalink.aa.AaReconnectBus.onSplitSettled = null
         dev.caraalink.aa.AaSplitTarget.clear()
         // Closing an Android Auto connection mid-handshake wedges its server ("Already connected" later).
-        if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop()
+        // Final teardown is the one place that still closes at once; every other stop takes the
+        // probe's handshake grace so a burst of restarts cannot abort it at 50 ms.
+        if (!keepAndroidAuto) dev.caraalink.aa.AaSessionProbe.active?.stop(force = true)
+        pendingSplitSettle?.let { main.removeCallbacks(it) }
+        pendingSplitSettle = null
         aaDecoder?.stop()
         aaDecoder = null
         android.os.Handler(android.os.Looper.getMainLooper()).post { features.stop() }
@@ -195,6 +199,12 @@ class CarSession(
      * Kept so the collapse is logged once instead of on every settle.
      */
     private var aaPaneHidden = false
+
+    /** The one split settle currently counting down its quiet window; a new settle replaces it. */
+    private var pendingSplitSettle: Runnable? = null
+
+    /** Current stuck-server poll interval; doubles per failed cycle (see [nextStuckPollDelayMs]). */
+    private var stuckPollDelayMs = NOT_RESPONDING_RETRY_MS
 
     /**
      * Starts the real AA receiver (dev.caraalink.aa.AaSessionProbe -- the
@@ -257,6 +267,7 @@ class CarSession(
             }
             probe.onGaveUp = { main.post { onAaNotResponding() } }
             probe.onAnswered = {
+                stuckPollDelayMs = NOT_RESPONDING_RETRY_MS
                 ConnectionStateHolder.update { it.copy(aaNotResponding = false) }
                 // Only now is there a session worth showing; before the server answers,
                 // the surface would sit on "Starting" while retries silently fail.
@@ -358,6 +369,7 @@ class CarSession(
                 }
             }
         }
+        probe.onAnswered = { stuckPollDelayMs = NOT_RESPONDING_RETRY_MS }
         probe.start()
         // The decoder is created on the first frame rather than here. A probe attempt that then
         // fails would otherwise leave a codec holding the surface, and the next attempt's
@@ -411,7 +423,10 @@ class CarSession(
         if (!showingNotResponding()) display.showStatus(CarScreen.NOT_RESPONDING)
         ConnectionStateHolder.update { it.copy(aaNotResponding = true) }
         AndroidAutoServer.notifyNeedsTap(context, notResponding = true)
-        startServerPoll(NOT_RESPONDING_RETRY_MS)
+        // Back off instead of polling a deaf server every 5 s forever: 5 -> 10 -> 20 -> 40 -> 60 s.
+        // A version answer resets the ladder ([stuckPollDelayMs] is restored in onAnswered).
+        startServerPoll(stuckPollDelayMs)
+        stuckPollDelayMs = nextStuckPollDelayMs(stuckPollDelayMs)
     }
 
     /** While the car waits on the server, check it off the main thread and reopen Android Auto once it's up. */
@@ -428,7 +443,7 @@ class CarSession(
                         main.post {
                             if (!released && display.mode == CarDisplay.Mode.STATUS &&
                                 AndroidAutoServer.shouldAutoOpen(display.screen, true)
-                            ) openAndroidAuto()
+                            ) reconnectAaKeepingDisplay()
                         }
                         return@Thread
                     }
@@ -541,6 +556,28 @@ class CarSession(
         }
     }
 
+    /**
+     * One queued settle: each new settle replaces the pending one, and only the last shape
+     * standing for [SPLIT_SETTLE_DEBOUNCE_MS] reaches the reconnect decision. Bursts of
+     * settles during a slow drag used to tear AA down repeatedly (31 Dec logs). The stuck
+     * poll's success now enters through the same generation-guarded reconnect path instead
+     * of opening AA directly, so exactly one reconnect is ever queued.
+     */
+    private fun scheduleSplitSettled(
+        width: Int,
+        height: Int,
+        visible: Boolean,
+        action: (Int, Int, Boolean) -> Unit,
+    ) {
+        pendingSplitSettle?.let { main.removeCallbacks(it) }
+        val settle = Runnable {
+            pendingSplitSettle = null
+            if (!released) action(width, height, visible)
+        }
+        pendingSplitSettle = settle
+        main.postDelayed(settle, SPLIT_SETTLE_DEBOUNCE_MS)
+    }
+
     private fun showAaSurface() {
         aaWatchdog.removeCallbacks(aaWatchdogTick)
         aaWatchdog.postDelayed(aaWatchdogTick, AA_WATCHDOG_CHECK_MS)
@@ -558,7 +595,7 @@ class CarSession(
         // The split settled on a new pane size, or was closed (0,0). AA cannot renegotiate its
         // resolution mid-session, so the session reconnects once per settled layout -- never per
         // drag frame, and never twice for the same size.
-        dev.caraalink.aa.AaReconnectBus.onSplitSettled = { width, height, visible ->
+        val splitSettledNow: (Int, Int, Boolean) -> Unit = { width, height, visible ->
             if (width <= 0 || height <= 0) {
                 if (dev.caraalink.aa.AaSplitTarget.active) {
                     dev.caraalink.aa.AaSplitTarget.clear()
@@ -608,6 +645,7 @@ class CarSession(
                 }
             }
         }
+        dev.caraalink.aa.AaReconnectBus.onSplitSettled = { w, h, v -> scheduleSplitSettled(w, h, v, splitSettledNow) }
         val config = dev.caraalink.aa.AaServiceDiscovery.configFromSettings(context)
         val fillMode = dev.caraalink.settings.AppSettings.aaFillMode(context)
         logger.log(
@@ -874,6 +912,12 @@ class CarSession(
         private const val AA_VIDEO_STALL_MS = 90_000L
         private const val SERVER_POLL_MS = 2_000L
         private const val NOT_RESPONDING_RETRY_MS = 5_000L
+        private const val STUCK_POLL_MAX_MS = 60_000L
+        private const val SPLIT_SETTLE_DEBOUNCE_MS = 900L
+
+        /** Next stuck-server poll interval: double each time, capped. Pure, so it is testable. */
+        internal fun nextStuckPollDelayMs(currentMs: Long): Long =
+            (currentMs * 2).coerceAtMost(STUCK_POLL_MAX_MS)
 
         private const val LOST_SERVER_MS = 30_000L
 

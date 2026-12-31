@@ -200,4 +200,9 @@
     <string name="mml_via_usb">Linked over USB to the head unit</string>
     <string name="mml_not_running_hint">Port %1$d · tap to start the listener</string>
     <string name="strip_mml_short">MM-Link</string>
+
+    <!-- Car keyboard header. -->
+    <string name="keyboard_hide">Hide keyboard</string>
+    <string name="keyboard_full_width">Full width</string>
+    <string name="keyboard_in_panel">In panel</string>
 </resources>

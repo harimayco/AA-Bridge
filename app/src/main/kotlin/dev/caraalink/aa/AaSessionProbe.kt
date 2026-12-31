@@ -77,6 +77,19 @@ class AaSessionProbe(
         @Volatile
         var active: AaSessionProbe? = null
             private set
+
+        /** Minimum gap between one probe's socket closing and the next probe connecting. */
+        internal const val PROBE_START_GAP_MS = 3_000L
+
+        /** A stop landing sooner than this after start waits out the handshake instead of aborting it. */
+        internal const val HANDSHAKE_GRACE_MS = 2_000L
+
+        @Volatile
+        private var lastProbeStoppedAtMs = 0L
+
+        /** Pure pacing rule, so the gap logic is testable without a socket. */
+        internal fun probeStartDelayMs(lastStoppedAtMs: Long, nowMs: Long): Long =
+            (lastStoppedAtMs + PROBE_START_GAP_MS - nowMs).coerceIn(0L, PROBE_START_GAP_MS)
     }
 
     private val logger = DiagnosticLogger(context, "aa-session")
@@ -92,6 +105,7 @@ class AaSessionProbe(
     var onAnswered: (() -> Unit)? = null
     private var answered = false
     private var serverSilent = false
+    @Volatile private var startedAtMs = 0L
     private var socket: Socket? = null
     private var worker: Thread? = null
 
@@ -348,18 +362,28 @@ class AaSessionProbe(
         // in the trillions of ms. Seeding this at start() closes that gap;
         // the later resets (post-handshake, per real frame) still apply.
         lastVideoFrameAt = System.currentTimeMillis()
+        startedAtMs = lastVideoFrameAt
         worker = urgentThread({ run() }, "AaSessionProbe")
         active = this
         worker!!.start()
     }
 
-    fun stop() {
+    /**
+     * Ends the session. [force] closes the socket at once; without it, a stop landing in the
+     * first [HANDSHAKE_GRACE_MS] after start (before TLS, so no graceful shutdown is possible
+     * yet) waits out the rest of the grace first -- aborting a handshake 50 ms in is exactly
+     * what left gearhead's server deaf to the next connection (31 Dec logs). If the version
+     * answer arrives during the wait, teardown takes the graceful path instead.
+     */
+    fun stop(force: Boolean = false) {
         val ch = activeChannel
         draining = ch != null
         if (!running.compareAndSet(true, false)) {
             draining = false
             return
         }
+        val ageMs = if (startedAtMs > 0) System.currentTimeMillis() - startedAtMs else Long.MAX_VALUE
+        val deferMs = if (!force && ch == null && ageMs < HANDSHAKE_GRACE_MS) HANDSHAKE_GRACE_MS - ageMs else 0L
         logger.log("=== session probe stopped")
         if (active === this) active = null
         // Confirmed from mrmees/open-android-auto's own protocol docs
@@ -379,10 +403,15 @@ class AaSessionProbe(
         // stop() is usually called on the main thread, where this socket write threw
         // NetworkOnMainThreadException, so the request never went out. Tear down on a worker.
         Thread({
-            if (ch != null) {
+            if (deferMs > 0) {
+                logger.log("stop during handshake -- waiting ${deferMs}ms before closing the socket")
+                runCatching { Thread.sleep(deferMs) }
+            }
+            val chNow = activeChannel ?: ch
+            if (chNow != null) {
                 val sent = runCatching {
                     val reason = AaProtobuf.Writer().int(1, 1).build() // ShutdownReason.USER_SELECTION
-                    ch.sendControlEncrypted(AaFraming.MSG_SHUTDOWN_REQUEST, reason)
+                    chNow.sendControlEncrypted(AaFraming.MSG_SHUTDOWN_REQUEST, reason)
                 }.onFailure { logger.log("graceful ShutdownRequest send failed (continuing teardown): $it") }.isSuccess
                 if (sent && !shutdownAcked.await(SHUTDOWN_ACK_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                     logger.log("no SHUTDOWN_RESPONSE within ${SHUTDOWN_ACK_TIMEOUT_MS}ms -- closing anyway")
@@ -390,6 +419,7 @@ class AaSessionProbe(
                 draining = false
             }
             runCatching { socket?.close() }
+            lastProbeStoppedAtMs = System.currentTimeMillis()
             socket = null
             worker?.interrupt()
             worker = null
@@ -422,6 +452,20 @@ class AaSessionProbe(
         // reporting a protocol failure that is really a stale-session artefact.
         var attempt = 0
         try {
+            // One queued reconnect, paced: never connect into gearhead's teardown window.
+            // A burst of start/stop (mode toggles, split drags) used to abort handshakes at
+            // 50 ms and leave the server deaf on the next attempt (31 Dec logs).
+            val paceMs = probeStartDelayMs(lastProbeStoppedAtMs, System.currentTimeMillis())
+            if (paceMs > 0) {
+                logger.log("pacing probe start by ${paceMs}ms after previous stop")
+                try {
+                    Thread.sleep(paceMs)
+                } catch (e: InterruptedException) {
+                    logger.log("probe start pacing interrupted (stop requested) -- ending")
+                    return
+                }
+                if (!running.get()) return
+            }
             while (running.get() && (everEstablished || attempt < config.maxAttempts)) {
                 attempt++
                 logger.log(
@@ -455,6 +499,7 @@ class AaSessionProbe(
         } finally {
             running.set(false)
             runCatching { socket?.close() }
+            lastProbeStoppedAtMs = System.currentTimeMillis()
             socket = null
             if (active === this) active = null
         }
@@ -502,7 +547,8 @@ class AaSessionProbe(
             s.soTimeout = config.readTimeoutMs
             if (!answered) {
                 answered = true
-                runCatching { onAnswered?.invoke() }
+                // A stop that landed mid-handshake must not resurrect the surface it just tore down.
+                if (running.get()) runCatching { onAnswered?.invoke() }
             }
 
             // --- rung 2: TLS inside encapsulated-SSL control messages ---

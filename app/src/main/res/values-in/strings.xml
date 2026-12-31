@@ -196,4 +196,9 @@
     <string name="mml_via_usb">Terhubung lewat USB ke head unit</string>
     <string name="mml_not_running_hint">Port %1$d · ketuk untuk memulai listener</string>
     <string name="strip_mml_short">MM-Link</string>
+
+    <!-- Car keyboard header. -->
+    <string name="keyboard_hide">Sembunyikan keyboard</string>
+    <string name="keyboard_full_width">Lebar penuh</string>
+    <string name="keyboard_in_panel">Di panel</string>
 </resources>

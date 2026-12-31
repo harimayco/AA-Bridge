@@ -244,6 +244,10 @@ object AppSettings {
     fun webKeyboardFullWidth(context: Context): Boolean =
         prefs(context).getBoolean("web_keyboard_full", true)
 
+    /** The keyboard's own width button writes the same preference Advanced settings reads. */
+    fun setWebKeyboardFullWidth(context: Context, fullWidth: Boolean) =
+        prefs(context).edit().putBoolean("web_keyboard_full", fullWidth).apply()
+
     /** Where the draggable dock was left, as a fraction of the car screen. */
     fun dockX(context: Context): Float = prefs(context).getFloat("dock_x", 0.94f)
 
