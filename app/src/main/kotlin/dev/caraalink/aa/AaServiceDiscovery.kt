@@ -121,11 +121,13 @@ object AaServiceDiscovery {
         /** Declare only the required system sink, so AA plays media and guidance on the phone itself. */
         val phoneMediaAudio: Boolean = false,
         /**
-         * Advertise AdditionalVideoConfig (VideoConfiguration field 11) so the phone accepts
-         * runtime UpdateUiConfigRequest margin updates mid-session. Requires the field-1
-         * insets to mirror the legacy total margins exactly -- AA 18 uses field 11 instead
-         * of the legacy margins as soon as it is present. Default on: a settle the phone
-         * does not acknowledge falls back to a normal reconnect.
+         * Advertise UiConfig (VideoConfiguration field 11, legacy schema: margins only)
+         * so the phone accepts runtime UpdateUiConfigRequest margin updates mid-session.
+         * The GAL>=4.3 AdditionalVideoConfig variant was tried first (alpha5): on the
+         * owner's AA 18.1 the phone read fields 6/7 as the legacy supported_actions /
+         * cutouts with invalid values and its projection service died right after
+         * discovery (31 Dec logs, 3/3 boots) -- so field 11 stays legacy here, which
+         * merges single-field updates on phones that predate GAL 4.3.
          */
         val uiConfigUpdate: Boolean = true,
     )
@@ -349,40 +351,34 @@ object AaServiceDiscovery {
         }
 
     /**
-     * `VideoInsets{left=1, top=2, right=3, bottom=4}` for a margin *total* split evenly
-     * across both sides (left gets the floor, right/top-bottom the remainder) -- the
-     * same split mrmees/open-android-auto documents for mirroring legacy total margins
-     * into AdditionalVideoConfig field 1.
+     * `Insets{top=1, bottom=2, left=3, right=4}` (legacy UiConfig schema) for a margin
+     * *total* split evenly across both sides (top/left get the floor, bottom/right the
+     * remainder). Getting the order wrong makes the phone crop the wrong axes -- and
+     * reading these numbers as a cutout rect (right < left) is one plausible reason
+     * the alpha5 AdditionalVideoConfig variant killed gearhead at boot.
      */
     fun insetsMessage(widthMargin: Int, heightMargin: Int): ByteArray {
-        val left = widthMargin / 2
         val top = heightMargin / 2
+        val left = widthMargin / 2
         return AaProtobuf.Writer()
-            .int(1, left)
-            .int(2, top)
-            .int(3, widthMargin - left)
-            .int(4, heightMargin - top)
+            .int(1, top)
+            .int(2, heightMargin - top)
+            .int(3, left)
+            .int(4, widthMargin - left)
             .build()
     }
 
     /**
-     * `AdditionalVideoConfig` (VideoConfiguration field 11 in discovery, and field 1 of
-     * UpdateUiConfigRequest at runtime): display insets mirroring the legacy total
-     * margins, both resize actions, and one margin config carrying the same insets.
-     * Field numbers from mrmees/open-android-auto's deep-trace of AA 16.1/17.3
-     * (facts only): 1=insets, 6=resize_actions{action=1}, 7=margin_configs{insets=1}.
-     * This can retarget the content rect inside the negotiated frame; it cannot
-     * change the resolution enum, DPI, or codec.
+     * `UiConfig{margins=1}` (legacy schema) -- VideoConfiguration field 11 in discovery,
+     * and field 1 of UpdateUiConfigRequest at runtime. Margins only, deliberately: this
+     * is the variant pre-GAL4.3 phones merge field-by-field, and the one open-headunit
+     * ships against real Android Auto phones. It retargets the content rect inside the
+     * negotiated frame; it cannot change the resolution enum, DPI, or codec.
      */
-    fun additionalVideoConfig(widthMargin: Int, heightMargin: Int): ByteArray {
-        val insets = insetsMessage(widthMargin, heightMargin)
-        return AaProtobuf.Writer()
-            .message(1, insets)
-            .message(6, AaProtobuf.Writer().int(1, 1).build()) // ACTION_RESIZE_TO_SMALLER
-            .message(6, AaProtobuf.Writer().int(1, 2).build()) // ACTION_RESIZE_TO_LARGER
-            .message(7, AaProtobuf.Writer().message(1, insets).build())
+    fun uiConfigMessage(widthMargin: Int, heightMargin: Int): ByteArray =
+        AaProtobuf.Writer()
+            .message(1, insetsMessage(widthMargin, heightMargin))
             .build()
-    }
 
     /**
      * Serialized `ServiceDiscoveryResponse`. Deliberately minimal: a video
@@ -399,7 +395,7 @@ object AaServiceDiscovery {
             .int(5, config.density)                  // density
             .int(10, CODEC_VIDEO_H264_BP)            // video_codec_type
         if (config.uiConfigUpdate) {
-            videoWriter.message(11, additionalVideoConfig(config.widthMargin, config.heightMargin))
+            videoWriter.message(11, uiConfigMessage(config.widthMargin, config.heightMargin))
         }
         val videoConfig = videoWriter.build()
 

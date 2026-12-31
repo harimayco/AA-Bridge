@@ -53,20 +53,17 @@ class AaServiceDiscoveryTest {
     }
 
     @Test
-    fun `additional video config mirrors legacy margins and advertises both resize actions`() {
-        val fields = AaProtobuf.parse(AaServiceDiscovery.additionalVideoConfig(widthMargin = 100, heightMargin = 51))
+    fun `ui config carries legacy margins in top-bottom-left-right order`() {
+        val fields = AaProtobuf.parse(AaServiceDiscovery.uiConfigMessage(widthMargin = 100, heightMargin = 51))
 
+        // UiConfig{margins=1}; Insets{top=1, bottom=2, left=3, right=4}, totals split
+        // evenly with the remainder to bottom/right.
         val insets = AaProtobuf.parse(fields.first { it.number == 1 }.bytes!!)
-        // left=1, top=2, right=3, bottom=4; totals split evenly, remainder to right/bottom.
-        assertEquals(listOf(50L, 25L, 50L, 26L), insets.map { it.varint })
-
-        val actions = fields.filter { it.number == 6 }
-            .map { AaProtobuf.parse(it.bytes!!).first { f -> f.number == 1 }.varint }
-        assertEquals(listOf(1L, 2L), actions)
-
-        val marginInsets = AaProtobuf.parse(fields.first { it.number == 7 }.bytes!!)
-            .first { it.number == 1 }.bytes!!
-        assertEquals(listOf(50L, 25L, 50L, 26L), AaProtobuf.parse(marginInsets).map { it.varint })
+        assertEquals(listOf(25L, 26L, 50L, 50L), insets.map { it.varint })
+        // Nothing else rides along: fields 5-8 of the legacy schema (ui elements,
+        // supported actions, cutouts) are exactly what killed gearhead when the
+        // GAL4.3 AdditionalVideoConfig variant squatted on them at boot (31 Dec logs).
+        assertEquals(listOf(1), fields.map { it.number })
     }
 
     @Test

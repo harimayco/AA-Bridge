@@ -78,7 +78,7 @@ object AaFraming {
     const val MSG_MEDIA_VIDEO_FOCUS_NOTIFICATION = 32776
     // 0x8009/0x800A (newer AA): HU -> phone runtime UI-config update (insets/margins
     // within the already-negotiated resolution), phone replies on the same ids' pair.
-    // Cannot change the resolution enum or DPI -- see AaServiceDiscovery.additionalVideoConfig.
+    // Cannot change the resolution enum or DPI -- see AaServiceDiscovery.uiConfigMessage.
     const val MSG_MEDIA_UPDATE_UI_CONFIG_REQUEST = 32777
     const val MSG_MEDIA_UPDATE_UI_CONFIG_RESPONSE = 32778
     const val MSG_AV_MEDIA_ACK = 32772

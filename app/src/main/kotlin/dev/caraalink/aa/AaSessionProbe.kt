@@ -345,7 +345,7 @@ class AaSessionProbe(
         if (!isConnectionActive) return false
         val generation = ++uiConfigGeneration
         val payload = AaProtobuf.Writer()
-            .message(1, AaServiceDiscovery.additionalVideoConfig(widthMargin, heightMargin))
+            .message(1, AaServiceDiscovery.uiConfigMessage(widthMargin, heightMargin))
             .build()
         return runCatching {
             ch.sendChannelSpecific(
